@@ -91,7 +91,7 @@ class TestSecretSafety:
 
     def test_get_secret_value_returns_raw_key(self):
         """get_secret_value() is the only sanctioned path to the raw key."""
-        s = Settings()
+        s = Settings(groq_api_key="change-me")
         assert s.groq_api_key.get_secret_value() == "change-me"
 
     def test_key_not_in_str_output(self):

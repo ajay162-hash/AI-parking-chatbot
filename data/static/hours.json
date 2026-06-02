@@ -26,5 +26,12 @@
     "content": "City Centre Parking Hub does not offer 24-hour or overnight parking. The car park closes fully each evening (23:00 weekdays, 22:00 Saturdays, 21:00 Sundays and Bank Holidays). Reservations cannot span across the closing time. If you need overnight or multi-day parking, please consult nearby facilities: Riverside Long-Stay Car Park (open 24 hours, 0.4 miles away) or Central Station Multi-Storey (24 hours, 0.6 miles away).",
     "category": "hours",
     "tags": ["overnight", "24 hour", "no overnight", "long stay", "nearby parking"]
+  },
+  {
+    "doc_id": "hours_overview",
+    "title": "Opening Hours — Quick Summary",
+    "content": "Our working hours and opening times: Monday–Friday 06:00–23:00, Saturday 07:00–22:00, Sunday & Bank Holidays 08:00–21:00. We are not open 24 hours and do not accept overnight parking. When are we open? Weekdays from 6am, weekends from 7am (Saturday) or 8am (Sunday). Staffed reception: Mon–Fri 07:00–20:00, Sat 08:00–18:00.",
+    "category": "hours",
+    "tags": ["working hours", "opening hours", "operating hours", "when open", "schedule", "timetable"]
   }
 ]

@@ -168,19 +168,20 @@ class ParkingRetriever:
 def get_retriever(
     model_name: str | None = None,
     top_k: int | None = None,
-    score_threshold: float | None = 0.65,
+    score_threshold: float | None = 0.70,
 ) -> ParkingRetriever:
     """Return a cached :class:`ParkingRetriever` backed by the real ChromaDB.
 
     Uses paths and defaults from
     :func:`~parking_chatbot.config.get_settings`.
 
-    The default ``score_threshold=0.65`` is calibrated for
+    The default ``score_threshold=0.70`` is calibrated for
     ``all-MiniLM-L6-v2`` with cosine distance:
 
     * < 0.50 — strong semantic match
     * 0.50–0.65 — relevant context worth including
-    * > 0.65 — distant / likely noise; filtered out by default
+    * 0.65–0.70 — acceptable; covers phrasing variations (e.g. "your hours")
+    * > 0.70 — distant / likely noise; filtered out by default
 
     Parameters
     ----------

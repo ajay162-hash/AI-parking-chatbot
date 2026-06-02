@@ -89,27 +89,12 @@ def _run_async(coro):
 
 
 @tool
-def search_parking_info(query: str) -> str:
-    """Search the parking facility knowledge base for information.
-
-    Use this tool to answer questions about opening hours, pricing, location,
-    booking policy, amenities, or any general parking facility information.
-
-    Parameters
-    ----------
-    query:
-        A natural-language question or search phrase, e.g.
-        "What are the opening hours on weekends?" or "How much does EV charging cost?".
-
-    Returns
-    -------
-    str
-        Relevant context passages retrieved from the knowledge base, with PII
-        redacted.  Returns an empty string if nothing relevant is found.
-    """
+def search_parking_info(query: str, category: Optional[str] = None) -> str:
+    """Search the parking facility knowledge base. Use for questions about hours, pricing, location, booking policy, or general facility information. category is an optional filter: hours, pricing, location, booking, general."""
     try:
         retriever = get_retriever()
-        context = retriever.retrieve_context(query)
+        where = {"category": category} if category else None
+        context = retriever.retrieve_context(query, where=where)
         if not context:
             return "No relevant information found for that query."
         pf = get_pii_filter()
@@ -130,24 +115,7 @@ def check_availability(
     end_time: str,
     space_type: Optional[str] = None,
 ) -> str:
-    """Check which parking spaces are available for a given time period.
-
-    Parameters
-    ----------
-    start_time:
-        Desired reservation start in ISO-8601 UTC format, e.g.
-        ``"2026-06-01T10:00:00+00:00"``.
-    end_time:
-        Desired reservation end in ISO-8601 UTC format.
-    space_type:
-        Optional filter.  One of ``"STANDARD"``, ``"COMPACT"``,
-        ``"DISABLED"``, ``"EV_CHARGING"``.  Omit to show all types.
-
-    Returns
-    -------
-    str
-        JSON array of available spaces, or a plain-text error message.
-    """
+    """Check available parking spaces for a time period. start_time and end_time must be ISO-8601 UTC strings (e.g. 2026-06-01T10:00:00+00:00). space_type is optional: STANDARD, COMPACT, DISABLED, or EV_CHARGING."""
     try:
         dt_start = _parse_utc(start_time)
         dt_end = _parse_utc(end_time)
@@ -166,8 +134,8 @@ def check_availability(
         db = ParkingDB(settings.sqlite_path)
 
         async def _query():
-            async with db:
-                return await db.get_available_spaces(dt_start, dt_end, stype)
+            await db.init_schema()
+            return await db.get_available_spaces(dt_start, dt_end, stype)
 
         spaces = _run_async(_query())
         if not spaces:
@@ -204,32 +172,7 @@ def save_reservation_details(
     start_time: str,
     end_time: str,
 ) -> str:
-    """Validate and save a parking reservation to the database.
-
-    Call this tool only once all required details have been confirmed by the
-    user.  It validates the data, creates a ``PENDING`` reservation, and
-    returns the reservation ID on success.
-
-    Parameters
-    ----------
-    name:
-        User's given name.
-    surname:
-        User's family name.
-    car_number:
-        Vehicle registration plate (e.g. ``"AB12 CDE"``).
-    space_id:
-        The parking space to reserve (must be available for the period).
-    start_time:
-        Reservation start in ISO-8601 UTC format.
-    end_time:
-        Reservation end in ISO-8601 UTC format.
-
-    Returns
-    -------
-    str
-        Success message containing the reservation ID, or an error message.
-    """
+    """Save a confirmed parking reservation. Requires name, surname, car_number (e.g. AB12 CDE), space_id from availability results, and ISO-8601 UTC start_time and end_time."""
     try:
         # Validate user details via Pydantic model
         user = UserDetails(name=name, surname=surname, car_number=car_number)
@@ -250,9 +193,8 @@ def save_reservation_details(
         db = ParkingDB(settings.sqlite_path)
 
         async def _save():
-            async with db:
-                await db.init_schema()
-                await db.create_reservation(reservation)
+            await db.init_schema()
+            await db.create_reservation(reservation)
 
         _run_async(_save())
         return (

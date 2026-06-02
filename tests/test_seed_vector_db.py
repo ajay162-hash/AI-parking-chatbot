@@ -44,7 +44,7 @@ seed_vector_db = _mod.seed_vector_db
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 _STATIC_DIR = Path(__file__).resolve().parents[1] / "data" / "static"
-_EXPECTED_DOC_COUNT = 26  # 4 + 4 + 7 + 5 + 6 = 26 docs across 5 JSON files
+_EXPECTED_DOC_COUNT = 27  # 5 hours + 4 general + 7 pricing + 5 location + 6 booking = 27 docs
 _EXPECTED_CATEGORIES = {"general", "hours", "pricing", "location", "booking"}
 _MODEL_NAME = "all-MiniLM-L6-v2"
 

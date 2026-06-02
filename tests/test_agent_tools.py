@@ -95,7 +95,7 @@ def test_search_parking_info_returns_context():
         result = search_parking_info.invoke({"query": "opening hours"})
 
     assert "06:00" in result
-    mock_retriever.retrieve_context.assert_called_once_with("opening hours")
+    mock_retriever.retrieve_context.assert_called_once_with("opening hours", where=None)
 
 
 def test_search_parking_info_empty_context():
@@ -137,8 +137,7 @@ def test_search_parking_info_handles_exception():
 
 def test_check_availability_returns_json(sample_space):
     mock_db_instance = AsyncMock()
-    mock_db_instance.__aenter__ = AsyncMock(return_value=mock_db_instance)
-    mock_db_instance.__aexit__ = AsyncMock(return_value=False)
+    mock_db_instance.init_schema = AsyncMock()
     mock_db_instance.get_available_spaces = AsyncMock(return_value=[sample_space])
 
     with patch("parking_chatbot.agent.tools.ParkingDB", return_value=mock_db_instance):
@@ -156,8 +155,7 @@ def test_check_availability_returns_json(sample_space):
 
 def test_check_availability_no_spaces(sample_space):
     mock_db_instance = AsyncMock()
-    mock_db_instance.__aenter__ = AsyncMock(return_value=mock_db_instance)
-    mock_db_instance.__aexit__ = AsyncMock(return_value=False)
+    mock_db_instance.init_schema = AsyncMock()
     mock_db_instance.get_available_spaces = AsyncMock(return_value=[])
 
     with patch("parking_chatbot.agent.tools.ParkingDB", return_value=mock_db_instance):
@@ -194,8 +192,7 @@ def test_check_availability_invalid_space_type():
 
 def test_check_availability_with_space_type_filter(sample_space):
     mock_db_instance = AsyncMock()
-    mock_db_instance.__aenter__ = AsyncMock(return_value=mock_db_instance)
-    mock_db_instance.__aexit__ = AsyncMock(return_value=False)
+    mock_db_instance.init_schema = AsyncMock()
     mock_db_instance.get_available_spaces = AsyncMock(return_value=[sample_space])
 
     with patch("parking_chatbot.agent.tools.ParkingDB", return_value=mock_db_instance):
@@ -218,8 +215,6 @@ def test_check_availability_with_space_type_filter(sample_space):
 
 def test_save_reservation_details_success():
     mock_db_instance = AsyncMock()
-    mock_db_instance.__aenter__ = AsyncMock(return_value=mock_db_instance)
-    mock_db_instance.__aexit__ = AsyncMock(return_value=False)
     mock_db_instance.init_schema = AsyncMock()
     mock_db_instance.create_reservation = AsyncMock()
 
