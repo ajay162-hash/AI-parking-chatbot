@@ -126,16 +126,23 @@ def build_hitl_graph(
     checkpointer:
         A :class:`~langgraph.checkpoint.memory.MemorySaver` instance to use
         for state persistence across turns and across the interrupt/resume
-        boundary.  If *not* provided a fresh ``MemorySaver`` is created
-        automatically so the graph is always checkpointed (required for
-        ``interrupt()`` to work).
+        boundary.
+
+        * Pass a ``MemorySaver()`` for **standalone** use (``hitl_demo.py``,
+          direct unit / integration tests).
+        * Pass ``None`` (the default) when embedding this graph as a
+          sub-graph node inside the supervisor graph.  The parent graph's
+          checkpointer then owns all state persistence, including the
+          interrupt/resume boundary — ``interrupt()`` still works correctly
+          because LangGraph propagates it to the nearest ancestor that has
+          a checkpointer.
 
     Returns
     -------
     CompiledStateGraph
         A compiled LangGraph graph ready for ``invoke()`` / ``stream()``
-        calls.  Each call must include a ``config`` dict with a unique
-        ``thread_id`` to scope the checkpoint::
+        calls.  When used standalone, each call must include a ``config``
+        dict with a unique ``thread_id`` to scope the checkpoint::
 
             config = {"configurable": {"thread_id": "session-abc"}}
             graph.invoke({"messages": [HumanMessage("...")]}, config)
@@ -183,9 +190,12 @@ def build_hitl_graph(
     # ── Terminal edge ──────────────────────────────────────────────────────
     g.add_edge("refused", END)
 
-    # ── Compile with checkpointer ──────────────────────────────────────────
-    cp = checkpointer if checkpointer is not None else MemorySaver()
-    return g.compile(checkpointer=cp)
+    # ── Compile with optional checkpointer ────────────────────────────────
+    # checkpointer=None → compile without one (parent graph provides it).
+    # checkpointer=MemorySaver() → standalone use with its own saver.
+    if checkpointer is not None:
+        return g.compile(checkpointer=checkpointer)
+    return g.compile()
 
 
 # ---------------------------------------------------------------------------
@@ -207,4 +217,4 @@ def get_hitl_graph() -> CompiledStateGraph:
 
         get_hitl_graph.cache_clear()
     """
-    return build_hitl_graph()
+    return build_hitl_graph(MemorySaver())

@@ -193,29 +193,38 @@ def test_shared_fields_exist_in_both_state_classes():
 # ---------------------------------------------------------------------------
 
 
-def test_short_circuit_fires_when_booking_retry_pending():
+async def test_short_circuit_fires_when_booking_retry_pending():
     """supervisor_node returns route='hitl_agent' when booking_retry_pending=True."""
     state: SupervisorState = {"booking_retry_pending": True, "messages": []}
-    result = supervisor_node(state)
+    result = await supervisor_node(state)
     assert result["route"] == "hitl_agent"
 
 
-def test_short_circuit_clears_booking_retry_pending():
+async def test_short_circuit_clears_booking_retry_pending():
     """supervisor_node sets booking_retry_pending=False after consuming the flag."""
     state: SupervisorState = {"booking_retry_pending": True, "messages": []}
-    result = supervisor_node(state)
+    result = await supervisor_node(state)
     assert result["booking_retry_pending"] is False
 
 
-def test_short_circuit_does_not_fire_when_flag_is_false():
-    """supervisor_node raises NotImplementedError when no short-circuit applies."""
+async def test_short_circuit_does_not_fire_when_flag_is_false():
+    """When booking_retry_pending=False, short-circuit is skipped and LLM path is reached."""
     state: SupervisorState = {"booking_retry_pending": False, "messages": []}
-    with pytest.raises(NotImplementedError):
-        supervisor_node(state)
+    # Patch _get_llm to raise a sentinel so we can confirm the LLM path was entered
+    with patch(
+        "parking_chatbot.supervisor.nodes._get_llm",
+        side_effect=RuntimeError("LLM path reached"),
+    ):
+        with pytest.raises(RuntimeError, match="LLM path reached"):
+            await supervisor_node(state)
 
 
-def test_short_circuit_does_not_fire_when_flag_is_none():
-    """supervisor_node raises NotImplementedError when booking_retry_pending is absent."""
+async def test_short_circuit_does_not_fire_when_flag_is_none():
+    """When booking_retry_pending is absent, short-circuit is skipped and LLM path is reached."""
     state: SupervisorState = {"messages": []}
-    with pytest.raises(NotImplementedError):
-        supervisor_node(state)
+    with patch(
+        "parking_chatbot.supervisor.nodes._get_llm",
+        side_effect=RuntimeError("LLM path reached"),
+    ):
+        with pytest.raises(RuntimeError, match="LLM path reached"):
+            await supervisor_node(state)

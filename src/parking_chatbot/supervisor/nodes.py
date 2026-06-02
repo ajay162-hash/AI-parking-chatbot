@@ -1,40 +1,114 @@
 """Supervisor node for the multi-agent parking chatbot.
 
-M9 scope: deterministic ``booking_retry_pending`` short-circuit only.
-Full LLM-based tool-call routing is added in M10 when
-``supervisor/graph.py`` is assembled.
-
 Routing contract (Option B — conditional edge)
 ----------------------------------------------
-``supervisor_node`` sets ``state["route"]`` in its return dict.  A
-conditional edge function in ``graph.py`` reads this value to choose the
-next node:
+``supervisor_node`` sets ``state["route"]`` in its return dict.  The
+conditional edge ``_after_supervisor`` in ``graph.py`` reads this value:
 
-* ``"rag_agent"``  → RAG information sub-graph
-* ``"hitl_agent"`` → HITL booking sub-graph
+* ``"rag_agent"``  → delegate to the RAG information sub-graph
+* ``"hitl_agent"`` → delegate to the HITL booking sub-graph
 * ``None``         → ``END`` (supervisor already composed a final reply
-                     using MCP tools directly)
+                     directly, e.g. via an MCP tool call)
 
-Short-circuit: retry after refuse
-----------------------------------
-If ``state["booking_retry_pending"]`` is ``True``, ``supervisor_node``
-routes straight to HITL **without calling the LLM**.  This is a fully
-deterministic mechanism — no keyword matching, no LLM judgement — that
-replicates Stage 2's same-thread-ID retry behaviour through the supervisor
-layer.  The flag is cleared (set to ``False``) in the same state update so
-it never fires twice.
+Three execution paths inside ``supervisor_node``
+-------------------------------------------------
+1. **Short-circuit** (deterministic, no LLM call):
+   ``booking_retry_pending=True`` → ``route="hitl_agent"``, flag cleared.
+
+2. **Closing pass** (no LLM call):
+   ``route`` is still set to ``"rag_agent"`` or ``"hitl_agent"`` from the
+   previous supervisor turn — meaning we just returned from a sub-agent.
+   Reset ``route=None`` so the conditional edge routes to ``END``.  The
+   sub-agent already produced a complete user-facing response; no synthesis
+   LLM call is needed.
+
+3. **LLM routing** (live path):
+   Bind ``SUPERVISOR_TOOLS`` to the ChatGroq LLM and call it once.
+
+   * Transfer tool called → set ``route`` accordingly; add the AIMessage
+     (tool-call form) to ``messages``.
+   * MCP tool called → execute it with ``ainvoke``; feed result back to the
+     LLM for a one-shot synthesis reply; add all three messages
+     (AIMessage + ToolMessage + final AIMessage) to state; ``route=None``.
+   * No tool call → direct LLM reply; ``route=None``.
 """
 
 from __future__ import annotations
 
+import logging
+from typing import Any
+
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_groq import ChatGroq
+
+from parking_chatbot.config import get_settings
 from parking_chatbot.supervisor.state import SupervisorState
+from parking_chatbot.supervisor.tools import SUPERVISOR_TOOLS
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+_TRANSFER_TOOLS: frozenset[str] = frozenset(
+    {"transfer_to_rag_agent", "transfer_to_hitl_agent"}
+)
+
+# Lookup by tool name for fast dispatch during MCP tool execution
+_TOOL_MAP: dict[str, Any] = {t.name: t for t in SUPERVISOR_TOOLS}
+
+_SYSTEM_PROMPT = """\
+You are the routing supervisor for a parking reservation assistant.
+
+Your job is to decide which action to take based on the user's message:
+
+1. INFORMATION QUESTIONS (parking hours, pricing, location, policies, FAQs):
+   → Call transfer_to_rag_agent(reason="...")
+
+2. RESERVATION INTENT (book, reserve, make a booking, cancel, modify):
+   → Call transfer_to_hitl_agent(reason="...")
+
+3. SIMPLE LOOKUPS that need a direct DB answer in one turn:
+   - "Is space X-01 available on [date]?" → call check_availability
+   - "What is the status of reservation RES-001?" → call get_reservation_status
+   - "List all available spaces" → call list_parking_spaces
+   - Factual policy question → call search_parking_info
+
+Rules:
+- Always call exactly one tool. Do NOT answer conversationally without a tool.
+- For any booking intent — even vague ("I'd like a space") — use transfer_to_hitl_agent.
+- For multi-turn or complex information Q&A, use transfer_to_rag_agent.
+- For simple single-turn lookups, use the appropriate MCP tool directly.
+- Never expose internal IDs, stack traces, or database details to the user.
+"""
 
 
-def supervisor_node(state: SupervisorState) -> dict:
-    """Route the next step for the supervisor.
+# ---------------------------------------------------------------------------
+# LLM factory (patched in tests)
+# ---------------------------------------------------------------------------
 
-    Short-circuits to HITL when the previous booking was refused, otherwise
-    defers to LLM-based tool-call routing (implemented in M10).
+
+def _get_llm() -> ChatGroq:
+    """Return a ``ChatGroq`` instance with all supervisor tools bound."""
+    settings = get_settings()
+    llm = ChatGroq(
+        api_key=settings.groq_api_key.get_secret_value(),
+        model=settings.groq_model,
+        temperature=0.0,
+    )
+    return llm.bind_tools(SUPERVISOR_TOOLS)
+
+
+# ---------------------------------------------------------------------------
+# Supervisor node
+# ---------------------------------------------------------------------------
+
+
+async def supervisor_node(state: SupervisorState) -> dict:
+    """Route the conversation to the appropriate sub-agent or answer directly.
+
+    See module docstring for the three execution paths.
 
     Parameters
     ----------
@@ -44,31 +118,73 @@ def supervisor_node(state: SupervisorState) -> dict:
     Returns
     -------
     dict
-        Partial state update.  Always includes ``"route"``; clears
-        ``"booking_retry_pending"`` when consumed.
-
-    Raises
-    ------
-    NotImplementedError
-        When the short-circuit does not apply and LLM routing has not yet
-        been wired in (i.e. before M10).
+        Partial state update containing at minimum ``"route"``.
     """
-    # ── Deterministic short-circuit ────────────────────────────────────────
-    # Detected when refused_node (HITL sub-graph) set booking_retry_pending=True
-    # and that value was merged into the parent state.  Any message the user
-    # sends after a refusal triggers this path — no LLM call needed.
+    # ── Path 1: deterministic retry-after-refuse short-circuit ────────────
     if state.get("booking_retry_pending"):
         return {
             "route": "hitl_agent",
-            "booking_retry_pending": False,  # consume the signal; never re-fires
+            "booking_retry_pending": False,
         }
 
-    # ── LLM-based tool-call routing (M10) ──────────────────────────────────
-    # Full implementation lives in supervisor/graph.py where the LLM, tools,
-    # and graph topology are wired together.  Calling this node directly
-    # before M10 is complete is not supported.
-    raise NotImplementedError(
-        "supervisor_node LLM routing is not implemented until M10. "
-        "Access the complete graph via build_supervisor_graph() in "
-        "parking_chatbot.supervisor.graph."
+    # ── Path 2: closing pass — returning from a sub-agent ─────────────────
+    # The sub-graph set route before running; it did not clear it.
+    # Resetting to None here causes the conditional edge to route to END.
+    if state.get("route") in {"rag_agent", "hitl_agent"}:
+        return {"route": None}
+
+    # ── Path 3: LLM-based tool-call routing ───────────────────────────────
+    llm = _get_llm()
+    system_msg = SystemMessage(content=_SYSTEM_PROMPT)
+    messages = [system_msg, *state.get("messages", [])]
+
+    try:
+        response = await llm.ainvoke(messages)
+    except Exception as exc:  # noqa: BLE001
+        log.error("Supervisor LLM call failed: %s", exc)
+        fallback = AIMessage(
+            content="I'm sorry, I encountered a technical issue. Please try again."
+        )
+        return {"route": None, "messages": [fallback]}
+
+    # No tool call → direct conversational reply
+    if not response.tool_calls:
+        return {"route": None, "messages": [response]}
+
+    tool_call = response.tool_calls[0]
+    tool_name = tool_call["name"]
+
+    # Transfer tool → delegate to sub-agent
+    if tool_name in _TRANSFER_TOOLS:
+        route = "rag_agent" if tool_name == "transfer_to_rag_agent" else "hitl_agent"
+        return {"route": route, "messages": [response]}
+
+    # MCP tool → execute and synthesise a final reply in this same turn
+    tool = _TOOL_MAP.get(tool_name)
+    if tool is None:
+        log.error("Supervisor received unknown tool name: %s", tool_name)
+        err_msg = AIMessage(content="I'm unable to process that request right now.")
+        return {"route": None, "messages": [response, err_msg]}
+
+    try:
+        tool_result = await tool.ainvoke(tool_call["args"])
+    except Exception as exc:  # noqa: BLE001
+        log.error("MCP tool %s failed: %s", tool_name, exc)
+        tool_result = f"Tool error: {exc}"
+
+    tool_msg = ToolMessage(
+        content=str(tool_result),
+        tool_call_id=tool_call["id"],
+        name=tool_name,
     )
+
+    # Second LLM call: synthesise a natural-language reply from the tool result
+    messages_with_result = messages + [response, tool_msg]
+    try:
+        final_response = await llm.ainvoke(messages_with_result)
+    except Exception as exc:  # noqa: BLE001
+        log.error("Supervisor synthesis LLM call failed: %s", exc)
+        final_response = AIMessage(content=str(tool_result))
+
+    return {"route": None, "messages": [response, tool_msg, final_response]}
+
