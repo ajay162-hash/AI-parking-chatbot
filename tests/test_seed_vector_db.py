@@ -6,7 +6,7 @@ Imports the seeding functions directly from the script via importlib
 Coverage
 --------
 - load_static_documents loads all JSON files from a directory
-- load_static_documents returns the correct total count (25 docs)
+- load_static_documents returns the correct total count (26 docs)
 - load_static_documents preserves doc_id and content fields
 - load_static_documents stores extra fields as metadata
 - load_static_documents raises FileNotFoundError for missing directory
@@ -44,7 +44,7 @@ seed_vector_db = _mod.seed_vector_db
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 _STATIC_DIR = Path(__file__).resolve().parents[1] / "data" / "static"
-_EXPECTED_DOC_COUNT = 25  # 4 + 4 + 6 + 5 + 6 = 25 docs across 5 JSON files
+_EXPECTED_DOC_COUNT = 26  # 4 + 4 + 7 + 5 + 6 = 26 docs across 5 JSON files
 _EXPECTED_CATEGORIES = {"general", "hours", "pricing", "location", "booking"}
 _MODEL_NAME = "all-MiniLM-L6-v2"
 

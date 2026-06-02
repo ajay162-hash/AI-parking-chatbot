@@ -40,5 +40,12 @@
     "content": "City Centre Parking Hub accepts the following payment methods: contactless debit/credit card (Visa, Mastercard, Amex); Apple Pay and Google Pay; cash at the lobby pay station only (no cash at exit barriers); pre-payment via the chatbot booking system (card details stored securely via PCI-DSS-compliant tokenisation). Monthly season tickets are available at reception for frequent users: Standard (unlimited entries) £320/month, Compact £270/month. Invoicing available for business accounts — contact parking@cityhub.example.com.",
     "category": "pricing",
     "tags": ["payment", "contactless", "cash", "Apple Pay", "Google Pay", "monthly", "season ticket", "business account"]
+  },
+  {
+    "doc_id": "pricing_payment_summary",
+    "title": "How to Pay — Quick Summary",
+    "content": "We accept all major payment methods: Visa, Mastercard, and Amex credit/debit cards; contactless tap-to-pay; Apple Pay and Google Pay via mobile. Cash is accepted at the lobby pay station only — not at exit barriers. You can also pre-pay when making a chatbot reservation. No payment by cheque or bank transfer for individual stays.",
+    "category": "pricing",
+    "tags": ["payment", "how to pay", "accepted payment", "card", "contactless", "cash", "Apple Pay", "Google Pay"]
   }
 ]

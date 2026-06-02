@@ -108,7 +108,7 @@ EVAL_QUERIES: list[dict] = [
     {
         "query": "What payment methods are accepted?",
         "relevant_categories": ["pricing"],
-        "relevant_doc_ids": ["pricing_payment"],
+        "relevant_doc_ids": ["pricing_payment", "pricing_payment_summary"],
     },
 ]
 
