@@ -4,7 +4,7 @@
 
 | Stage | Title | Status |
 |-------|-------|--------|
-| **Stage 1** | RAG Chatbot | 🔄 In progress (Milestone 2 of 4) |
+| **Stage 1** | RAG Chatbot | 🔄 In progress (Milestone 3 of 4) |
 | **Stage 2** | Human-in-the-Loop Agent | ⏳ Not started |
 | **Stage 3** | MCP Server | ⏳ Not started |
 | **Stage 4** | LangGraph Orchestration | ⏳ Not started |
@@ -77,25 +77,47 @@ SQLite is seeded with sample spaces by `scripts/seed_sqlite.py` (Milestone 1, ne
 
 ---
 
-## Milestone 2 — RAG Layer
+## ✅ Milestone 2 COMPLETE — RAG Layer
 
-- [ ] `data/static/` JSON files — general_info, hours, location, pricing, booking_process
-- [ ] `src/parking_chatbot/rag/embeddings.py` — sentence-transformers wrapper  
-- [ ] `src/parking_chatbot/db/vector_store.py` — ChromaDB init + ingest + search  
-- [ ] `scripts/seed_vector_db.py` — ingest static JSON → ChromaDB  
-- [ ] `src/parking_chatbot/rag/retriever.py` — RAG retrieval with top-k + scores
+| # | Module | File | Tests | Status |
+|---|--------|------|-------|--------|
+| 1 | Static data | `data/static/*.json` (25 docs) | — | Done |
+| 2 | Embeddings | `src/parking_chatbot/rag/embeddings.py` | 15 ✅ | Done |
+| 3 | Vector store | `src/parking_chatbot/db/vector_store.py` | 16 ✅ | Done |
+| 4 | Vector seeder | `scripts/seed_vector_db.py` | 15 ✅ | Done |
+| 5 | Retriever | `src/parking_chatbot/rag/retriever.py` | 18 ✅ | Done |
+
+**Running total: 207 tests, all passing.**
+
+### RAG Retrieval Calibration Results
+
+Metric switched from **L2 → cosine** (`"hnsw:space": "cosine"`). Score threshold set to **0.65** (empirically calibrated on 6 representative queries). Committed as `9f5e9331`.
+
+| Query | Rank-1 dist | Category | Correct? |
+|-------|-------------|----------|---------|
+| "What are the working hours?" | 0.6431 | hours | ✓ |
+| "How much does EV charging cost?" | 0.3772 | pricing | ✓ |
+| "Where is the parking located?" | 0.4257 | location | ✓ |
+| "When are you open on weekdays?" | 0.4500 | hours | ✓ |
+| "Can I reserve a disabled spot?" | 0.4288 | booking | ✓ |
+| "What is the price per hour?" | 0.5311 | pricing | ✓ |
+
+Distance semantics: **< 0.50** strong match · **0.50–0.65** good context · **> 0.65** filtered as noise.
+
+---
 
 ## Milestone 3 — Agent & Tools
 
+- [ ] `src/parking_chatbot/guardrails/pii_filter.py` — swappable PII filter (regex + Presidio)
 - [ ] `src/parking_chatbot/agent/state.py` — LangGraph `AgentState` TypedDict  
-- [ ] `src/parking_chatbot/agent/tools.py` — RAG search, availability check, booking  
+- [ ] `src/parking_chatbot/agent/tools.py` — RAG search, availability check, save reservation  
 - [ ] `src/parking_chatbot/agent/nodes.py` — LangGraph node functions  
 - [ ] `src/parking_chatbot/agent/graph.py` — StateGraph assembly + compilation  
-
-## Milestone 4 — Guardrails, Chat Loop & Polish
-
-- [ ] `src/parking_chatbot/guardrails/pii_filter.py` — swappable PII interface  
 - [ ] `src/parking_chatbot/chat.py` — CLI conversation loop  
+- [ ] `src/parking_chatbot/evaluation/rag_eval.py` — Recall@K, Precision@K, latency report  
+
+## Milestone 4 — Polish & Integration Tests
+
 - [ ] End-to-end integration tests  
 
 ---
