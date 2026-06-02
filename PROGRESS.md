@@ -7,7 +7,7 @@
 | **Stage 1** | RAG Chatbot | ✅ **Complete & live-verified** |
 | **Stage 2** | Human-in-the-Loop Agent | ✅ **Complete** |
 | **Stage 3** | MCP Server | ✅ **Complete** |
-| **Stage 4** | LangGraph Orchestration | ⏳ Not started |
+| **Stage 4** | LangGraph Orchestration | ✅ **Complete** |
 
 > **Note:** "Milestone 1–4" in this repo maps exclusively to **Stage 1** (RAG Chatbot).  
 > Stages 2–4 are separate work packages to be tackled after Stage 1 is complete.
@@ -484,4 +484,144 @@ can call `list_tools()` to discover all 4 tools and their input schemas.
 |-----------|---------|-------------|--------|
 | **M7** | `mcp/` package, `server.py` (4 tools, read-only, PII-filtered), `test_mcp_tools.py` (26 unit tests) | +26 (429 total) | `8daf6a7f` |
 | **M8** | `test_mcp_smoke.py` (5 smoke tests), `mcp_demo.py`, PROGRESS.md | +5 (434 total) | _(this commit)_ |
+
+---
+
+---
+
+## ✅ Stage 4 COMPLETE — LangGraph Multi-Agent Orchestration
+
+> **Total tests at Stage 4 completion: 508 passing, 0 failures.**  
+> **Stage 4 complete — all graded work done.**
+
+### Architecture Overview
+
+Stage 4 wraps Stage 1 (RAG) and Stage 2 (HITL) as embedded sub-graphs inside a
+LangGraph **supervisor graph**.  A single entry point handles any user intent:
+information questions → RAG agent, booking requests → HITL agent, simple lookups →
+MCP tools called directly.
+
+```
+User message
+     │
+     ▼
+supervisor_node (async)
+     │
+     ├── transfer_to_rag_agent  ──► rag_agent sub-graph  ──► supervisor (closing pass) ──► END
+     │
+     ├── transfer_to_hitl_agent ──► hitl_agent sub-graph ──────────────────────────────────┐
+     │                                │                                                     │
+     │                           interrupt()                                                │
+     │                                │                                                     │
+     │                     human resumes (approve/refuse)                                   │
+     │                                │                                                     │
+     │                          approved_node / refused_node ──► supervisor (closing pass) ──► END
+     │
+     ├── MCP tool (check_availability / list_parking_spaces / …)
+     │        │ execute + synthesis LLM call
+     │        └──────────────────────────────────────────────────────────────────────────► END
+     │
+     └── (booking_retry_pending=True detected)
+              ──► SHORT-CIRCUIT to hitl_agent (no LLM call) ──► interrupt again ──► ...
+```
+
+### The Three Routing Paths in supervisor_node
+
+| Path | Condition | LLM call? | Action |
+|------|-----------|-----------|--------|
+| **Closing pass** | `state["route"] ∈ {"rag_agent", "hitl_agent"}` | No | Reset `route=None` → END |
+| **Short-circuit** | `state["booking_retry_pending"] is True` | No | `route="hitl_agent"`, clear flag |
+| **LLM routing** | All other messages | Yes | Bind tools, call LLM once, dispatch |
+
+> **Ordering matters**: closing pass is checked **before** short-circuit.  After a
+> refusal, both conditions are true (`route="hitl_agent"` AND
+> `booking_retry_pending=True`).  The closing pass must fire first so the graph
+> returns to the user before any retry logic activates.
+
+### Interrupt Propagation
+
+When the HITL sub-graph calls `interrupt()`, the signal propagates through the
+sub-graph boundary to the **parent supervisor graph**.  The parent's `MemorySaver`
+checkpointer saves the complete state tree — including the HITL sub-graph's
+internal state.
+
+Resume is handled at the supervisor level:
+
+```python
+supervisor_graph = build_supervisor_graph(MemorySaver())
+config = {"configurable": {"thread_id": "session-abc"}}
+
+# Initial booking request
+await supervisor_graph.ainvoke({"messages": [HumanMessage("Book A-01 ...")]}, config)
+
+# Check interrupt payload
+snapshot = supervisor_graph.get_state(config, subgraphs=True)
+payload = snapshot.tasks[0].interrupts[0].value  # reservation details for approver
+
+# Resume
+await supervisor_graph.ainvoke(Command(resume={"decision": "approve"}), config)
+```
+
+The HITL sub-graph is compiled **without** its own checkpointer
+(`build_hitl_graph(checkpointer=None)`) so the parent graph is the single source
+of truth for all state.
+
+### booking_retry_pending — Preserving Stage 2 Behaviour
+
+After a human approver refuses a booking:
+1. `refused_node` sets `booking_retry_pending=True` (HITL state).
+2. The supervisor's closing pass fires: `route` is reset to `None`; the graph
+   returns to the user with the decline message.
+3. On the user's **next message** (e.g. "please try again"), `supervisor_node`
+   detects `booking_retry_pending=True` and **short-circuits** — routing
+   directly to `hitl_agent` without an LLM call.
+4. The HITL sub-graph re-runs.  All six collection fields (name, surname, plate,
+   space ID, start/end times) are still in state, so the user does not need to
+   re-enter their details.  A new `pending_reservation_id` is generated by
+   `validate_node` for the fresh attempt.
+5. The graph reaches `interrupt()` again; the approver can now approve.
+
+This preserves the Stage 2 guarantee: one and only one `create_reservation` DB
+write per booking, regardless of how many interrupt/resume cycles occur.
+
+### Sub-graph State Isolation
+
+| Sub-graph | Checkpointer | Reason |
+|-----------|-------------|--------|
+| `rag_agent` | None (stateless) | One-shot retrieval; no cross-turn state |
+| `hitl_agent` | None (parent owns it) | Interrupt/resume state managed by parent |
+| `supervisor` | `MemorySaver` | Single source of truth for all state |
+
+### Files Added / Modified in Stage 4
+
+```
+src/parking_chatbot/supervisor/
+├── __init__.py             Package marker (M9)
+├── state.py                SupervisorState TypedDict (M9)
+├── tools.py                6 supervisor tools: 2 transfer + 4 MCP (M9)
+├── nodes.py                supervisor_node async — 3 routing paths (M9→M10)
+└── graph.py                build_supervisor_graph() + _after_supervisor edge (M10)
+
+src/parking_chatbot/hitl/
+├── graph.py                build_hitl_graph(checkpointer=None) factory (M10)
+└── state.py                booking_retry_pending field added (M9)
+    nodes.py                refused_node sets booking_retry_pending=True (M9)
+
+supervisor_demo.py          4-path live demo (M11)
+
+tests/
+├── test_supervisor_state.py    M9 state + retry flag tests (M9)
+├── test_supervisor_tools.py    6 tool definitions (M9)
+├── test_supervisor_routing.py  17 routing unit tests — zero Groq tokens (M10)
+├── test_supervisor_rag.py      10 integration tests — mock LLMs (M10)
+└── test_supervisor_hitl.py     14 HITL integration tests (M11)
+```
+
+### Stage 4 Milestone Breakdown
+
+| Milestone | Content | Tests added | Commit |
+|-----------|---------|-------------|--------|
+| **M9** | `supervisor/state.py`, `supervisor/tools.py`, `supervisor/nodes.py` (stub), `hitl/state.py` (booking_retry_pending), `hitl/nodes.py` (refused_node flag) | +33 (467 total) | `c2c05509` |
+| **M10** | `supervisor/nodes.py` (full async LLM routing), `supervisor/graph.py`, `hitl/graph.py` (checkpointer factory), routing + RAG integration tests | +27 (494 total) | `e0619149` |
+| **M11** | `test_supervisor_hitl.py` (14 HITL integration tests), `supervisor_demo.py` (4 paths), fix closing-pass/short-circuit path ordering, PROGRESS.md | +14 (508 total) | _(this commit)_ |
 

@@ -12,15 +12,20 @@ conditional edge ``_after_supervisor`` in ``graph.py`` reads this value:
 
 Three execution paths inside ``supervisor_node``
 -------------------------------------------------
-1. **Short-circuit** (deterministic, no LLM call):
-   ``booking_retry_pending=True`` → ``route="hitl_agent"``, flag cleared.
-
-2. **Closing pass** (no LLM call):
+1. **Closing pass** (no LLM call):
    ``route`` is still set to ``"rag_agent"`` or ``"hitl_agent"`` from the
    previous supervisor turn — meaning we just returned from a sub-agent.
    Reset ``route=None`` so the conditional edge routes to ``END``.  The
    sub-agent already produced a complete user-facing response; no synthesis
-   LLM call is needed.
+   LLM call is needed.  **This path is checked first** so that a refusal
+   (which sets ``booking_retry_pending=True`` while ``route="hitl_agent"``
+   is still in state) correctly terminates the turn and returns to the user
+   before any retry logic fires.
+
+2. **Short-circuit** (deterministic, no LLM call):
+   ``booking_retry_pending=True`` on the user's *next* message after a
+   refusal (``route`` is already ``None`` from the closing pass above).
+   → ``route="hitl_agent"``, flag cleared.
 
 3. **LLM routing** (live path):
    Bind ``SUPERVISOR_TOOLS`` to the ChatGroq LLM and call it once.
@@ -120,18 +125,24 @@ async def supervisor_node(state: SupervisorState) -> dict:
     dict
         Partial state update containing at minimum ``"route"``.
     """
-    # ── Path 1: deterministic retry-after-refuse short-circuit ────────────
+    # ── Path 1: closing pass — returning from a sub-agent ─────────────────
+    # The sub-graph set route before running; it did not clear it.
+    # Resetting to None here causes the conditional edge to route to END.
+    # This check MUST come before the booking_retry_pending short-circuit:
+    # after a refuse, both conditions are true (route="hitl_agent" AND
+    # booking_retry_pending=True), and we must return to the user first so
+    # they can explicitly request a retry before we re-enter HITL.
+    if state.get("route") in {"rag_agent", "hitl_agent"}:
+        return {"route": None}
+
+    # ── Path 2: deterministic retry-after-refuse short-circuit ────────────
+    # Fires on the user's *next* message after a refusal, once the closing
+    # pass above has already cleared ``route`` to ``None``.
     if state.get("booking_retry_pending"):
         return {
             "route": "hitl_agent",
             "booking_retry_pending": False,
         }
-
-    # ── Path 2: closing pass — returning from a sub-agent ─────────────────
-    # The sub-graph set route before running; it did not clear it.
-    # Resetting to None here causes the conditional edge to route to END.
-    if state.get("route") in {"rag_agent", "hitl_agent"}:
-        return {"route": None}
 
     # ── Path 3: LLM-based tool-call routing ───────────────────────────────
     llm = _get_llm()
