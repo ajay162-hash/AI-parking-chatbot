@@ -66,8 +66,11 @@ class ParkingRetriever:
     top_k:
         Maximum number of chunks to return per query.
     score_threshold:
-        Maximum L2 distance to accept.  Results with a higher distance
-        are silently dropped.  Set to ``None`` to disable filtering.
+        Maximum cosine distance to accept (range 0–2; lower → more similar).
+        Results with distance > threshold are silently dropped.  Set to
+        ``None`` to disable filtering.  Recommended default: **0.65** —
+        keeps strong matches (< 0.5) and borderline hits, filters noise
+        (> 0.65 for ``all-MiniLM-L6-v2``).
     """
 
     def __init__(
@@ -165,12 +168,19 @@ class ParkingRetriever:
 def get_retriever(
     model_name: str | None = None,
     top_k: int | None = None,
-    score_threshold: float | None = None,
+    score_threshold: float | None = 0.65,
 ) -> ParkingRetriever:
     """Return a cached :class:`ParkingRetriever` backed by the real ChromaDB.
 
     Uses paths and defaults from
     :func:`~parking_chatbot.config.get_settings`.
+
+    The default ``score_threshold=0.65`` is calibrated for
+    ``all-MiniLM-L6-v2`` with cosine distance:
+
+    * < 0.50 — strong semantic match
+    * 0.50–0.65 — relevant context worth including
+    * > 0.65 — distant / likely noise; filtered out by default
 
     Parameters
     ----------
@@ -179,7 +189,8 @@ def get_retriever(
     top_k:
         Optional override for the number of results.
     score_threshold:
-        Optional L2 distance cut-off.
+        Optional cosine-distance cut-off.  Pass ``None`` to disable
+        filtering entirely.
 
     Returns
     -------

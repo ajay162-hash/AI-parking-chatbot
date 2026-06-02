@@ -66,7 +66,9 @@ class SearchResult:
     metadata:
         The metadata stored alongside the document.
     distance:
-        ChromaDB L2 distance (lower → more similar).
+        ChromaDB cosine distance (1 − cosine_similarity).  Range 0–2;
+        lower → more similar.  Values below ~0.5 indicate strong semantic
+        relevance for ``all-MiniLM-L6-v2``.
     """
 
     doc_id: str
@@ -110,7 +112,7 @@ def get_collection(
     client = _make_client(persist_dir)
     return client.get_or_create_collection(
         name=collection_name,
-        metadata={"hnsw:space": "l2"},
+        metadata={"hnsw:space": "cosine"},
     )
 
 
