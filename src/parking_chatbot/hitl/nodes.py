@@ -19,13 +19,60 @@ validate_node
     is never (re-)generated there, preventing ID duplication on the
     interrupt/resume re-execution cycle.
 
-Nodes added in M5
------------------
-availability_node, approval_node, approved_node, refused_node
+Nodes implemented here (M5)
+----------------------------
+availability_node
+    Queries SQLite for the requested space + time window using the same
+    overlap logic as Stage 1 (PENDING/APPROVED block; REFUSED/COMPLETED
+    do not).  If the space is available the graph proceeds to
+    ``approval_node``.  If the space is taken, up to five alternatives of
+    the same space type are surfaced in ``available_alternatives`` and
+    ``collect_error`` is set so ``collect_node`` can present them to the
+    user.  ``reservation_space_id`` is cleared, forcing the user to pick
+    a new space.  Only requests confirmed available reach the approver.
+
+approval_node
+    Calls ``interrupt()`` to pause the graph and surface the pending
+    reservation to a human approver.
+
+    **Design invariants (Refinement #3)**:
+
+    * ``pending_reservation_id`` is *read* from state — never generated
+      here.  UUID generation lives in ``validate_node`` so it is stable
+      across the interrupt/resume re-execution of this node.
+    * The pre-``interrupt()`` block is **side-effect free** (no DB writes,
+      no mutations, no UUID generation).  It runs twice: once on first
+      execution (graph suspends) and once on resume.
+    * The approver payload is **not PII-filtered** (Refinement #2) — the
+      approver is a trusted internal role who needs the real ``car_number``
+      to verify the request.
+
+    On resume, ``interrupt()`` returns the value passed to
+    ``Command(resume=...)``.  The node extracts ``decision`` and optional
+    ``reason``, updates state, and returns.
+
+approved_node
+    Writes the reservation to SQLite **after** human approval.
+
+    * Uses ``state["pending_reservation_id"]`` as the reservation UUID —
+      the same ID the approver saw, so audit trail is consistent.
+    * Performs a **double-booking guard** re-check immediately before the
+      DB write.  A slow human approval could allow another booking to fill
+      the slot in the interim; if the slot is no longer free the node
+      returns an error state and the graph loops back to collection.
+    * Applies the PII filter to the end-user-facing confirmation message
+      (Refinement #2).
+
+refused_node
+    Applies the PII filter to the decline message and resets approval
+    state fields so the user can optionally retry.  Keeps all collected
+    personal details intact to avoid re-asking for name/surname/plate.
 """
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import json
 import logging
 import uuid
@@ -35,11 +82,14 @@ from typing import Any, Optional
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_groq import ChatGroq
+from langgraph.types import interrupt
 from pydantic import ValidationError
 
 from parking_chatbot.config import get_settings
+from parking_chatbot.db.sqlite_db import ParkingDB
+from parking_chatbot.guardrails.pii_filter import get_pii_filter
 from parking_chatbot.hitl.state import HitlState, fields_complete, missing_fields
-from parking_chatbot.models import UserDetails
+from parking_chatbot.models import Reservation, ReservationStatus, UserDetails
 
 log = logging.getLogger(__name__)
 
@@ -368,3 +418,420 @@ def validate_node(state: HitlState) -> dict[str, Any]:
             "collect_error": str(exc),
             "pending_reservation_id": None,
         }
+
+
+# ===========================================================================
+# M5 helpers — async DB bridge + availability utilities
+# ===========================================================================
+
+def _run_async(coro: Any) -> Any:
+    """Run an async coroutine from synchronous node code.
+
+    When no event loop is running (normal script execution) we use
+    ``asyncio.run``.  When a loop is already running — e.g. inside
+    ``pytest-asyncio`` with ``asyncio_mode = "auto"`` — we offload to a
+    fresh thread to avoid a "this event loop is already running" error.
+    """
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop is not None and loop.is_running():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+            return ex.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
+
+
+async def _query_available_spaces_async(
+    db: ParkingDB,
+    dt_start: datetime,
+    dt_end: datetime,
+) -> list:
+    """Return available spaces for the requested window (async helper)."""
+    await db.init_schema()
+    return await db.get_available_spaces(dt_start, dt_end)
+
+
+async def _query_parking_space_async(db: ParkingDB, space_id: str) -> Any:
+    """Return a single ParkingSpace by ID, or ``None`` (async helper)."""
+    await db.init_schema()
+    return await db.get_parking_space(space_id)
+
+
+async def _write_reservation_async(db: ParkingDB, reservation: Reservation) -> None:
+    """Persist a Reservation record (async helper)."""
+    await db.init_schema()
+    await db.create_reservation(reservation)
+
+
+def _availability_check(
+    space_id: str,
+    dt_start: datetime,
+    dt_end: datetime,
+) -> tuple[bool, list]:
+    """Return ``(is_available, all_available_spaces)`` for the window.
+
+    Uses :meth:`~parking_chatbot.db.sqlite_db.ParkingDB.get_available_spaces`
+    which applies the Stage 1 overlap rule: a space is blocked if it has a
+    PENDING or APPROVED reservation that overlaps the window.
+
+    Parameters
+    ----------
+    space_id:
+        The specific space the user requested.
+    dt_start, dt_end:
+        UTC-aware window datetimes.
+
+    Returns
+    -------
+    tuple[bool, list[ParkingSpace]]
+        ``(True, spaces)`` if ``space_id`` is among the available spaces,
+        ``(False, spaces)`` otherwise.  ``spaces`` is the full list of
+        available spaces (may be used for building alternatives).
+    """
+    settings = get_settings()
+    db = ParkingDB(settings.sqlite_path)
+    spaces = _run_async(_query_available_spaces_async(db, dt_start, dt_end))
+    available_ids = {sp.space_id for sp in spaces}
+    return space_id in available_ids, spaces
+
+
+def _build_alternatives_payload(
+    spaces: list,
+    preferred_type: Any,
+    limit: int = 5,
+) -> str:
+    """Serialise up to *limit* alternative spaces as a JSON string.
+
+    Spaces of *preferred_type* come first; remaining types fill up to limit.
+    """
+    same = [sp for sp in spaces if sp.space_type == preferred_type]
+    other = [sp for sp in spaces if sp.space_type != preferred_type]
+    candidates = (same + other)[:limit]
+    return json.dumps(
+        [
+            {
+                "space_id": sp.space_id,
+                "zone": sp.zone,
+                "type": sp.space_type.value,
+                "price_per_hour": sp.price_per_hour,
+            }
+            for sp in candidates
+        ]
+    )
+
+
+# ===========================================================================
+# M5 nodes
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+# availability_node
+# ---------------------------------------------------------------------------
+
+def availability_node(state: HitlState) -> dict[str, Any]:
+    """Gate the approval path: only available reservations reach the approver.
+
+    **Design choice for the unavailable path**: find up to five alternative
+    spaces of the *same space type* as the requested space (falling back to
+    any type if none match), serialise them into ``available_alternatives``,
+    set ``collect_error`` with a user-facing explanation, and clear
+    ``reservation_space_id`` so ``collect_node`` must ask the user to choose
+    a new space.
+
+    This matches Stage 1's behaviour (the live-test Turn 5 showed the LLM
+    suggesting an alternative when A-01 was taken).
+
+    The availability query uses the same overlap rule as Stage 1:
+    PENDING/APPROVED reservations block a slot; REFUSED/COMPLETED do not.
+
+    Parameters
+    ----------
+    state:
+        Current :class:`~parking_chatbot.hitl.state.HitlState`.
+
+    Returns
+    -------
+    dict
+        Empty dict (proceed to approval) or error/alternatives state update
+        (loop back to collection).
+    """
+    try:
+        space_id = state.get("reservation_space_id") or ""
+        dt_start = _parse_utc(state.get("reservation_start_time") or "")
+        dt_end = _parse_utc(state.get("reservation_end_time") or "")
+
+        is_available, all_spaces = _availability_check(space_id, dt_start, dt_end)
+
+        if is_available:
+            # Requested space is free — proceed to approval_node
+            return {"collect_error": None, "available_alternatives": None}
+
+        # ── Space is taken — find alternatives ───────────────────────────
+        # Identify the type of the requested space so we can prefer same-type
+        # alternatives.  Fall back gracefully if the space ID is unknown.
+        settings = get_settings()
+        db = ParkingDB(settings.sqlite_path)
+        requested_space = _run_async(_query_parking_space_async(db, space_id))
+        preferred_type = requested_space.space_type if requested_space else None
+
+        if all_spaces:
+            alts_json = _build_alternatives_payload(all_spaces, preferred_type)
+            error_msg = (
+                f"Space {space_id!r} is not available for the requested time. "
+                "Please choose one of the available alternatives listed above."
+            )
+        else:
+            alts_json = None
+            error_msg = (
+                f"Space {space_id!r} is not available and no other spaces are "
+                "free for that time window. Please try a different time."
+            )
+
+        return {
+            "collect_error": error_msg,
+            "available_alternatives": alts_json,
+            "reservation_space_id": None,   # force user to choose a new space
+            "pending_reservation_id": None, # cleared; validate_node will regenerate
+        }
+
+    except Exception as exc:  # noqa: BLE001
+        log.error("availability_node error: %s", exc)
+        return {"collect_error": f"Availability check failed: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# approval_node
+# ---------------------------------------------------------------------------
+
+def approval_node(state: HitlState) -> dict[str, Any]:
+    """Pause the graph and surface the pending reservation to a human approver.
+
+    Pre-interrupt block
+    ~~~~~~~~~~~~~~~~~~~
+    Builds the approver payload from ``state`` — **read-only, zero side
+    effects**.  This block executes *twice*: once on the initial run
+    (graph suspends at ``interrupt()``) and once on resume (``interrupt()``
+    returns immediately with the resume value).
+
+    The payload is **not PII-filtered**: the approver is a trusted internal
+    role who needs the real ``car_number`` to verify the booking.
+
+    Post-interrupt block
+    ~~~~~~~~~~~~~~~~~~~~
+    ``interrupt()`` returns the value supplied to ``Command(resume=...)``.
+    The node extracts ``decision`` (``"approve"`` or ``"refuse"``) and an
+    optional ``reason``, writes them to state, and returns.
+
+    Invariants (Refinement #3)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    * ``pending_reservation_id`` is *read* from state, never generated.
+    * No DB writes, no UUID generation, no mutations before ``interrupt()``.
+    * The return dict never includes ``pending_reservation_id``, so it
+      cannot be changed by this node.
+
+    Parameters
+    ----------
+    state:
+        Current :class:`~parking_chatbot.hitl.state.HitlState`.
+
+    Returns
+    -------
+    dict
+        ``{"approval_decision": "approve"|"refuse", "refusal_reason": ...}``
+    """
+    # ── Build approver payload (READ-ONLY — no side effects) ─────────────
+    payload: dict[str, Any] = {
+        "reservation_id":  state.get("pending_reservation_id"),  # READ, never write
+        "name":            state.get("user_name"),
+        "surname":         state.get("user_surname"),
+        "car_number":      state.get("user_car_number"),          # REAL value, unredacted
+        "space_id":        state.get("reservation_space_id"),
+        "start_time":      state.get("reservation_start_time"),
+        "end_time":        state.get("reservation_end_time"),
+        "action_required": "APPROVE or REFUSE this parking reservation.",
+    }
+
+    # ── INTERRUPT ────────────────────────────────────────────────────────
+    # First execution:  graph suspends; payload returned to the caller.
+    # On resume:        interrupt() returns Command(resume=...) value immediately.
+    # Everything above runs on BOTH executions — must stay side-effect free.
+    # ─────────────────────────────────────────────────────────────────────
+    resume_value: dict = interrupt(payload)
+
+    # ── Post-resume: extract decision ────────────────────────────────────
+    decision = str(resume_value.get("decision", "refuse")).lower().strip()
+    reason_raw = resume_value.get("reason")
+    reason: Optional[str] = str(reason_raw).strip() if reason_raw else None
+
+    # NOTE: pending_reservation_id is intentionally NOT in this return dict.
+    return {
+        "approval_decision": decision,
+        "refusal_reason": reason,
+    }
+
+
+# ---------------------------------------------------------------------------
+# approved_node
+# ---------------------------------------------------------------------------
+
+def approved_node(state: HitlState) -> dict[str, Any]:
+    """Write the approved reservation to SQLite and confirm to the user.
+
+    Double-booking guard
+    ~~~~~~~~~~~~~~~~~~~~
+    Re-confirms availability immediately before the DB write.  A slow human
+    review could allow another booking to fill the same slot in the interim.
+    If the slot is no longer free, the node returns an error state (no DB
+    write) so the graph can loop back to collection.
+
+    PII handling
+    ~~~~~~~~~~~~
+    The end-user-facing confirmation message is passed through the PII
+    filter (Refinement #2).  The ``car_number`` in the message will appear
+    as ``[REG_PLATE]``.
+
+    Reservation ID
+    ~~~~~~~~~~~~~~
+    Uses ``state["pending_reservation_id"]`` — the UUID generated by
+    ``validate_node`` and shown to the approver — so the DB record matches
+    what the approver saw.
+
+    Parameters
+    ----------
+    state:
+        Current :class:`~parking_chatbot.hitl.state.HitlState`.
+
+    Returns
+    -------
+    dict
+        On success: ``{"messages": [AIMessage(confirmation)]}``
+        On double-booking: error state that routes back to collection.
+    """
+    space_id = state.get("reservation_space_id") or ""
+    start_str = state.get("reservation_start_time") or ""
+    end_str = state.get("reservation_end_time") or ""
+    reservation_id = state.get("pending_reservation_id") or ""
+
+    try:
+        dt_start = _parse_utc(start_str)
+        dt_end = _parse_utc(end_str)
+
+        # ── Double-booking guard ──────────────────────────────────────────
+        is_still_available, all_spaces = _availability_check(
+            space_id, dt_start, dt_end
+        )
+
+        if not is_still_available:
+            # Slot was taken while the human was reviewing — handle gracefully
+            pf = get_pii_filter()
+            alts_json = (
+                _build_alternatives_payload(all_spaces, preferred_type=None)
+                if all_spaces
+                else None
+            )
+            user_msg = pf.filter(
+                f"Space {space_id!r} became unavailable while awaiting approval. "
+                "Please choose a different space."
+            )
+            return {
+                "messages": [AIMessage(content=user_msg)],
+                "collect_error": user_msg,
+                "available_alternatives": alts_json,
+                "approval_decision": None,      # reset for retry
+                "reservation_space_id": None,   # user must re-select
+                "pending_reservation_id": None, # validate_node will regenerate
+            }
+
+        # ── Write to SQLite (ONCE, here, after approval + guard) ─────────
+        user = UserDetails(
+            name=state.get("user_name") or "",
+            surname=state.get("user_surname") or "",
+            car_number=state.get("user_car_number") or "",
+        )
+        reservation = Reservation(
+            reservation_id=reservation_id,   # pre-generated UUID from validate_node
+            user_details=user,
+            space_id=space_id,
+            start_time=dt_start,
+            end_time=dt_end,
+            status=ReservationStatus.APPROVED,
+        )
+
+        settings = get_settings()
+        db = ParkingDB(settings.sqlite_path)
+        _run_async(_write_reservation_async(db, reservation))
+
+        # ── PII-filtered confirmation for the end user ────────────────────
+        pf = get_pii_filter()
+        confirm_msg = pf.filter(
+            f"Your reservation has been approved! "
+            f"Booking ID: {reservation_id}. "
+            f"Space: {space_id} | "
+            f"{start_str} \u2192 {end_str}. "
+            f"Name: {state.get('user_name')} {state.get('user_surname')}. "
+            f"Vehicle: {state.get('user_car_number')}."
+        )
+        return {"messages": [AIMessage(content=confirm_msg)]}
+
+    except Exception as exc:  # noqa: BLE001
+        log.error("approved_node error: %s", exc)
+        pf = get_pii_filter()
+        err_msg = pf.filter(f"Reservation could not be saved: {exc}")
+        return {
+            "messages": [AIMessage(content=err_msg)],
+            "collect_error": err_msg,
+        }
+
+
+# ---------------------------------------------------------------------------
+# refused_node
+# ---------------------------------------------------------------------------
+
+def refused_node(state: HitlState) -> dict[str, Any]:
+    """Inform the user of the declined request and reset for a potential retry.
+
+    Applies the PII filter to the user-facing decline message (Refinement #2).
+
+    Keeps ``user_name``, ``user_surname``, ``user_car_number``,
+    ``reservation_start_time``, and ``reservation_end_time`` intact so that
+    if the user wants to retry with the same personal details they do not
+    need to re-enter them.  Only ``approval_decision``, ``refusal_reason``,
+    and ``pending_reservation_id`` are cleared.
+
+    Parameters
+    ----------
+    state:
+        Current :class:`~parking_chatbot.hitl.state.HitlState`.
+
+    Returns
+    -------
+    dict
+        State update with a PII-filtered ``AIMessage`` and reset approval
+        fields.
+    """
+    pf = get_pii_filter()
+
+    reason = (state.get("refusal_reason") or "").strip()
+    if reason:
+        base_msg = (
+            f"Your parking reservation request has been declined. "
+            f"Reason: {reason}. "
+            "Would you like to try a different time or space?"
+        )
+    else:
+        base_msg = (
+            "Your parking reservation request has been declined. "
+            "Would you like to try a different time or space?"
+        )
+
+    user_msg = pf.filter(base_msg)
+
+    return {
+        "messages": [AIMessage(content=user_msg)],
+        # Reset approval phase fields; personal/booking details kept for retry
+        "approval_decision": None,
+        "refusal_reason": None,
+        "pending_reservation_id": None,  # validate_node regenerates on retry
+    }
