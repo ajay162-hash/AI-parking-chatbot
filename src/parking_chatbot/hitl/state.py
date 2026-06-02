@@ -97,6 +97,13 @@ class HitlState(TypedDict, total=False):
     # --- Error state ---
     collect_error: Optional[str]
 
+    # --- Retry-after-refuse signal ---
+    # Set to True by refused_node; cleared to False by supervisor_node on the
+    # next turn.  Allows the supervisor to short-circuit LLM routing and send
+    # the user straight back into the HITL flow without relying on LLM
+    # judgement for "retry" detection.
+    booking_retry_pending: Optional[bool]
+
 
 # ---------------------------------------------------------------------------
 # Field-completeness helpers
@@ -162,4 +169,5 @@ def initial_hitl_state() -> HitlState:
         approval_decision=None,
         refusal_reason=None,
         collect_error=None,
+        booking_retry_pending=None,
     )

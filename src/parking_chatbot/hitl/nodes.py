@@ -834,4 +834,8 @@ def refused_node(state: HitlState) -> dict[str, Any]:
         "approval_decision": None,
         "refusal_reason": None,
         "pending_reservation_id": None,  # validate_node regenerates on retry
+        # Signal to the supervisor that the next user message is a retry.
+        # Shared field name means this value is visible in SupervisorState after
+        # the HITL sub-graph merges its output into the parent state.
+        "booking_retry_pending": True,
     }
