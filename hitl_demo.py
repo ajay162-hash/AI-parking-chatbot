@@ -137,13 +137,22 @@ def run_demo(path: str) -> None:
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
 
     # ── Packed user message with all six fields ──────────────────────────────
-    # Using a future date and a known space ID from the seeded DB.
+    # Year 2030 is far enough in the future that no real reservations exist
+    # there; a random month+day means back-to-back demo runs on the same
+    # space can't collide even within the same process.
+    import random as _random
+    space_id = "A-01" if path == "approve" else "A-02"
+    _month = _random.randint(1, 12)
+    _day   = _random.randint(1, 28)   # safe for every month
+    start_ts = f"2030-{_month:02d}-{_day:02d}T10:00:00+00:00"
+    end_ts   = f"2030-{_month:02d}-{_day:02d}T12:00:00+00:00"
+
     user_message = HumanMessage(
         content=(
             "Hi! I'd like to book a parking space. "
-            "My name is Alex Demo, car plate AB12CDE. "
-            "I want space A-01 from 2026-08-01T10:00:00+00:00 "
-            "to 2026-08-01T12:00:00+00:00."
+            f"My name is Alex Demo, car plate AB12CDE. "
+            f"I want space {space_id} from {start_ts} "
+            f"to {end_ts}."
         )
     )
 
