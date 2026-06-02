@@ -5,7 +5,7 @@
 | Stage | Title | Status |
 |-------|-------|--------|
 | **Stage 1** | RAG Chatbot | ✅ **Complete & live-verified** |
-| **Stage 2** | Human-in-the-Loop Agent | ⏳ Not started |
+| **Stage 2** | Human-in-the-Loop Agent | ✅ **Complete** |
 | **Stage 3** | MCP Server | ⏳ Not started |
 | **Stage 4** | LangGraph Orchestration | ⏳ Not started |
 
@@ -252,3 +252,127 @@ bddd730e  Milestone 1 complete: seed_sqlite + 29 tests; 143 total passing
 2bdcb65e  Milestone 1: config module + 27 passing tests; fix pyproject build-system
 30eab006  Initial commit
 ```
+
+---
+
+---
+
+## ✅ Stage 2 COMPLETE — Human-in-the-Loop (HITL) Reservation Approval
+
+> **Total tests at Stage 2 completion: 394 passing, 0 failures.**
+
+### Stage 2 Architecture
+
+The HITL agent is a separate LangGraph `StateGraph` that extends the Stage 1 data
+models and SQLite layer.  It collects a full reservation request from a user via LLM
+conversation, validates all fields, checks real-time space availability, then
+**pauses** for a human approver before writing to the database.
+
+```
+src/parking_chatbot/hitl/
+├── __init__.py       Package marker
+├── state.py          HitlState TypedDict — single dict flowing through all nodes
+├── nodes.py          All six node functions + internal helpers
+└── graph.py          build_hitl_graph() + get_hitl_graph() singleton
+
+hitl_demo.py          Interactive approve / refuse demo (real LLM, minimal tokens)
+tests/
+├── test_hitl_state.py   14 tests — state helpers
+├── test_hitl_nodes.py   34 tests — collect_node, validate_node unit tests
+├── test_hitl_m5.py      29 tests — M5 nodes unit tests
+└── test_hitl_graph.py   ~20 tests — full graph integration tests
+```
+
+### Graph Topology
+
+```
+START
+  │
+  ▼
+collect_node ◄────────────────────────────────────────────────────┐
+  │ fields_complete?                                               │
+  │ yes                                                            │
+  ▼                                                                │
+validate_node ──► collect_error? ──yes──► collect_node (loop)     │
+  │ no error                                                       │
+  ▼                                                                │
+availability_node ──► collect_error? ──yes──► collect_node ───────┘
+  │ no error
+  ▼
+approval_node  ◄══════ interrupt() ══════► human approver
+  │
+  ├── "approve" ──► approved_node ──► collect_error? ──yes──► collect_node
+  │                      │ no error                                 │
+  │                      ▼                                          │
+  │                     END                            (double-booking loop)
+  └── "refuse"  ──► refused_node ──► END
+                         │
+              (user sends new message → collect_node via START)
+```
+
+### HitlState Fields
+
+| Field | Set by | Purpose |
+|-------|--------|---------|
+| `messages` | All nodes | Full conversation history (`add_messages` reducer) |
+| `user_name`, `user_surname` | `collect_node` | Personal details |
+| `user_car_number` | `collect_node` | Plate (uppercase-normalised by `UserDetails`) |
+| `reservation_space_id` | `collect_node` / cleared by `availability_node` | Chosen space |
+| `reservation_start_time`, `reservation_end_time` | `collect_node` | UTC ISO-8601 strings |
+| `pending_reservation_id` | **`validate_node` only** | UUID — stable across interrupt/resume |
+| `available_alternatives` | `availability_node` | JSON list when space taken |
+| `approval_decision` | `approval_node` (post-resume) | `"approve"` or `"refuse"` |
+| `refusal_reason` | `approval_node` (post-resume) | Optional free-text from approver |
+| `collect_error` | `validate_node`, `availability_node` | Surfaced back to LLM for correction |
+
+### Node Summary
+
+| Node | Responsibility |
+|------|----------------|
+| `collect_node` | LLM conversation; processes `update_reservation_fields` tool calls manually (no ToolNode required); validates each field independently via Pydantic / `_parse_utc` |
+| `validate_node` | Cross-field validation (`end > start`, space ID present, plate regex); generates `pending_reservation_id` **once** |
+| `availability_node` | Stage 1 overlap query (PENDING/APPROVED block); surfaces up to 5 same-type alternatives on conflict |
+| `approval_node` | **Interrupt point**: builds approver payload (unredacted), calls `interrupt()`, extracts decision on resume |
+| `approved_node` | Double-booking re-check → SQLite write (APPROVED status) → PII-filtered confirmation |
+| `refused_node` | PII-filtered decline message; resets approval fields; keeps personal details for retry |
+
+### interrupt() / resume Pattern
+
+```python
+from langgraph.types import Command
+from langgraph.checkpoint.memory import MemorySaver
+from parking_chatbot.hitl.graph import build_hitl_graph
+
+graph = build_hitl_graph(MemorySaver())
+config = {"configurable": {"thread_id": "session-abc"}}
+
+# ── Collection turns (one per user message) ──────────────────────────────
+graph.invoke({"messages": [HumanMessage("I want to book A-01 tomorrow 10–12 UTC")]}, config)
+# … more turns if fields missing …
+
+# ── Graph pauses at approval_node ──────────────────────────────────────
+# Approver reads payload from:
+snapshot = graph.get_state(config)          # snapshot.tasks[0].interrupts[0].value
+
+# ── Resume with decision ───────────────────────────────────────────────
+graph.invoke(Command(resume={"decision": "approve"}), config)
+# OR
+graph.invoke(Command(resume={"decision": "refuse", "reason": "..."}), config)
+```
+
+### Four Safety Guarantees
+
+| # | Guarantee | Where enforced | Dedicated test |
+|---|-----------|----------------|----------------|
+| 1 | **Availability gate** — only spaces confirmed free at query time reach the approver | `availability_node` (Stage 1 overlap rule) | `test_unavailable_space_loops_back_to_collect` |
+| 2 | **PII scope** — real `car_number` in approver payload (trusted role); PII-filtered in all user-facing messages | `approval_node` (no filter) · `approved_node` / `refused_node` (filtered) | `test_interrupt_payload_car_number_unredacted` · `test_confirmation_message_pii_filtered` |
+| 3 | **UUID stability** — `pending_reservation_id` generated once in `validate_node`, never in `approval_node` (which re-executes on resume) | `validate_node` generates · `approval_node` reads (not writes) | `test_pending_reservation_id_stable_across_interrupt` · `test_save_reservation_called_exactly_once` |
+| 4 | **Double-booking guard** — `approved_node` re-checks availability immediately before DB write in case another booking filled the slot during human review | `approved_node` re-calls `_availability_check()` | `test_approved_node_double_booking_guard_no_db_write` (M5) |
+
+### Stage 2 Milestone Breakdown
+
+| Milestone | Content | Tests added | Commit |
+|-----------|---------|-------------|--------|
+| **M4** | `HitlState`, `collect_node`, `validate_node` | +48 (345 total) | `2223f692` |
+| **M5** | `availability_node`, `approval_node`, `approved_node`, `refused_node` | +29 (374 total) | `4c738864` |
+| **M6** | `hitl/graph.py` (compiled graph), `test_hitl_graph.py` (integration tests), `hitl_demo.py` | ~20 (394 total) | _(this commit)_ |
