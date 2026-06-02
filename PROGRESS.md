@@ -4,7 +4,7 @@
 
 | Stage | Title | Status |
 |-------|-------|--------|
-| **Stage 1** | RAG Chatbot | 🔄 In progress (Milestone 3 of 4) |
+| **Stage 1** | RAG Chatbot | 🔄 In progress (Milestone 2 of 4) |
 | **Stage 2** | Human-in-the-Loop Agent | ⏳ Not started |
 | **Stage 3** | MCP Server | ⏳ Not started |
 | **Stage 4** | LangGraph Orchestration | ⏳ Not started |
@@ -64,31 +64,26 @@ SQLite is seeded with sample spaces by `scripts/seed_sqlite.py` (Milestone 1, ne
 
 ---
 
-## Completed Modules — Stage 1 / Milestone 1
+## ✅ Milestone 1 COMPLETE — Foundation
 
 | # | Module | File | Tests | Status |
 |---|--------|------|-------|--------|
 | 1 | Configuration | `src/parking_chatbot/config.py` | 27 ✅ | Done |
 | 2 | Data models | `src/parking_chatbot/models.py` | 55 ✅ | Done |
 | 3 | SQLite DAL | `src/parking_chatbot/db/sqlite_db.py` | 32 ✅ | Done |
-| 4 | SQLite seeder | `scripts/seed_sqlite.py` | — | **Next** |
+| 4 | SQLite seeder | `scripts/seed_sqlite.py` | 29 ✅ | Done |
 
-**Running total: 114 tests, all passing.**
+**Running total: 143 tests, all passing.**
 
 ---
 
-## Milestone 1 — Remaining Work
-
-- [ ] `scripts/seed_sqlite.py` — seed SQLite with realistic sample spaces (≥10 spaces, mixed types/zones)
-
 ## Milestone 2 — RAG Layer
 
+- [ ] `data/static/` JSON files — general_info, hours, location, pricing, booking_process
 - [ ] `src/parking_chatbot/rag/embeddings.py` — sentence-transformers wrapper  
 - [ ] `src/parking_chatbot/db/vector_store.py` — ChromaDB init + ingest + search  
-- [ ] `src/parking_chatbot/rag/retriever.py` — hybrid RAG retrieval  
-- [ ] `src/parking_chatbot/evaluation/metrics.py` — Recall@K, Precision, latency  
 - [ ] `scripts/seed_vector_db.py` — ingest static JSON → ChromaDB  
-- [ ] `data/static/` JSON files — general_info, hours, location, prices, booking_process
+- [ ] `src/parking_chatbot/rag/retriever.py` — RAG retrieval with top-k + scores
 
 ## Milestone 3 — Agent & Tools
 
@@ -137,10 +132,11 @@ parking-reservation-chatbot/
 │   ├── conftest.py
 │   ├── test_config.py              ✅ 27 tests
 │   ├── test_models.py              ✅ 55 tests
-│   └── test_sqlite_db.py           ✅ 32 tests
+│   ├── test_sqlite_db.py           ✅ 32 tests
+│   └── test_seed_sqlite.py         ✅ 29 tests
 │
 └── scripts/
-    ├── seed_sqlite.py              ⏳ next (Milestone 1 final step)
+    ├── seed_sqlite.py              ✅ done
     └── seed_vector_db.py           ⏳ Milestone 2
 ```
 
@@ -149,6 +145,8 @@ parking-reservation-chatbot/
 ## Git History
 
 ```
+bddd730e  Milestone 1 complete: seed_sqlite + 29 tests; 143 total passing
+51171a0a  docs: add PROGRESS.md with full project state
 71df6d52  Milestone 1: add sqlite_db + 32 passing tests; remove .venv tracking
 0bdd3860  Milestone 1: config + models modules with 82 passing tests; add .gitignore
 2bdcb65e  Milestone 1: config module + 27 passing tests; fix pyproject build-system

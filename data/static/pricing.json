@@ -1,0 +1,44 @@
+[
+  {
+    "doc_id": "pricing_standard",
+    "title": "Standard Space Pricing",
+    "content": "Standard parking spaces (Zone A, B, C and D) are charged at £3.00 per hour on the Ground Floor (Zone A and B) and £3.50 per hour on Level 1 (Zone C standard spaces). Zone D standard space on Level 2 is £3.00 per hour. There is a minimum charge of 1 hour. Bookings are priced in whole-hour increments — a 90-minute stay is charged as 2 hours. A daily maximum cap of £28.00 applies to standard spaces (any single continuous stay within one operating day).",
+    "category": "pricing",
+    "tags": ["pricing", "standard", "hourly rate", "daily cap", "Zone A", "Zone B", "Zone D"]
+  },
+  {
+    "doc_id": "pricing_compact",
+    "title": "Compact Space Pricing",
+    "content": "Compact parking spaces (Zones A and D) are charged at £2.50 per hour. Compact bays are designed for small and medium cars up to 4.2 m in length and 1.8 m in width. Larger vehicles will be redirected to a standard bay. A daily maximum cap of £22.00 applies to compact spaces. Compact spaces are ideal for city cars, hatchbacks, and small SUVs.",
+    "category": "pricing",
+    "tags": ["pricing", "compact", "hourly rate", "daily cap", "Zone A", "Zone D", "small car"]
+  },
+  {
+    "doc_id": "pricing_disabled",
+    "title": "Disabled-Accessible Space Pricing",
+    "content": "Disabled-accessible spaces (Zones B and D) are charged at £2.00 per hour — the lowest rate in the facility. To park in a disabled bay, a valid Blue Badge must be displayed on the dashboard at all times. Misuse of disabled bays by non-badge holders will result in a Penalty Charge Notice of £100. There is no daily maximum cap for disabled bays; they are always charged at £2.00 per hour up to the operating-day limit.",
+    "category": "pricing",
+    "tags": ["pricing", "disabled", "Blue Badge", "accessible", "hourly rate", "Zone B", "Zone D"]
+  },
+  {
+    "doc_id": "pricing_ev",
+    "title": "EV Charging Space Pricing",
+    "content": "EV charging spaces (Zones C and D) are charged at £5.00 per hour, which includes the electricity cost of charging. The fee covers both the parking bay and the charger connection. Zone C provides two 22 kW Type-2 chargers and one 50 kW CCS fast charger; Zone D has one 22 kW Type-2 charger. All chargers are compatible with standard EV connector types. The 50 kW fast charger in Zone C (space C-03) supports rapid top-ups. There is no separate electricity metering — the flat £5.00/hr covers everything.",
+    "category": "pricing",
+    "tags": ["pricing", "EV", "electric vehicle", "charging", "22kW", "50kW", "CCS", "Type-2", "Zone C", "Zone D"]
+  },
+  {
+    "doc_id": "pricing_summary_table",
+    "title": "Pricing Summary Table",
+    "content": "Quick pricing reference for City Centre Parking Hub:\n- Standard spaces (Zones A, B, D Level 0/2): £3.00/hour, daily cap £28.00\n- Standard spaces (Zone C, Level 1): £3.50/hour, daily cap £32.00\n- Compact spaces (Zones A, D): £2.50/hour, daily cap £22.00\n- Disabled-accessible (Zones B, D): £2.00/hour, no daily cap\n- EV charging (Zones C, D): £5.00/hour (parking + charging included), no daily cap\nAll prices include VAT. Minimum booking: 1 hour. Bookings billed in whole-hour increments.",
+    "category": "pricing",
+    "tags": ["pricing", "summary", "rates", "all zones", "VAT", "hourly", "daily cap"]
+  },
+  {
+    "doc_id": "pricing_payment",
+    "title": "Payment Methods",
+    "content": "City Centre Parking Hub accepts the following payment methods: contactless debit/credit card (Visa, Mastercard, Amex); Apple Pay and Google Pay; cash at the lobby pay station only (no cash at exit barriers); pre-payment via the chatbot booking system (card details stored securely via PCI-DSS-compliant tokenisation). Monthly season tickets are available at reception for frequent users: Standard (unlimited entries) £320/month, Compact £270/month. Invoicing available for business accounts — contact parking@cityhub.example.com.",
+    "category": "pricing",
+    "tags": ["payment", "contactless", "cash", "Apple Pay", "Google Pay", "monthly", "season ticket", "business account"]
+  }
+]

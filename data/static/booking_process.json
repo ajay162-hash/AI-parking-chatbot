@@ -1,0 +1,44 @@
+[
+  {
+    "doc_id": "booking_how_to_book",
+    "title": "How to Make a Reservation",
+    "content": "You can reserve a parking space at City Centre Parking Hub in three ways: (1) Via this chatbot — tell the assistant your preferred date, start time, end time, and space type (standard, compact, EV charging, or disabled). The assistant will check real-time availability and confirm your booking instantly. (2) Via the web portal at https://booking.cityhub.example.com — log in or register, select your slot and pay online. (3) Walk-in — drive to the entrance and use the self-service kiosk to pay on arrival (subject to availability; no guarantee of a space without a prior reservation). Online and chatbot bookings are recommended to guarantee your space.",
+    "category": "booking",
+    "tags": ["booking", "how to book", "reservation", "chatbot", "online", "walk-in"]
+  },
+  {
+    "doc_id": "booking_what_you_need",
+    "title": "What You Need to Make a Booking",
+    "content": "To complete a reservation you will need: your full name; your vehicle registration number (number plate); your desired start and end time (minimum 1 hour; whole-hour increments); your preferred space type (standard, compact, EV charging, or disabled-accessible); a valid payment method (debit/credit card, Apple Pay, or Google Pay). Blue Badge holders booking a disabled bay must bring the badge to display on the dashboard — it is not required at the time of booking, only on arrival. Your booking confirmation will include a reference number to use at the exit barrier.",
+    "category": "booking",
+    "tags": ["booking", "requirements", "number plate", "car registration", "Blue Badge", "confirmation", "reference number"]
+  },
+  {
+    "doc_id": "booking_amendment",
+    "title": "Amending a Reservation",
+    "content": "You may amend the start time, end time, or space type of your booking up to 2 hours before the original start time, free of charge, subject to availability. Amendments can be made via the chatbot (ask to 'change my booking' and provide your reference number) or via the web portal. If you extend your stay, the additional hours are charged at the standard hourly rate for your space type and will be collected automatically from your original payment method. Shortening a booking after the start time has passed is not permitted; shortening before the start time is allowed with a full refund of the difference.",
+    "category": "booking",
+    "tags": ["amendment", "change booking", "modify", "extend stay", "shorten", "refund"]
+  },
+  {
+    "doc_id": "booking_cancellation",
+    "title": "Cancellation Policy",
+    "content": "Reservations cancelled more than 2 hours before the start time receive a full refund. Reservations cancelled between 1 and 2 hours before the start time receive a 50% refund. Cancellations made less than 1 hour before the start time, or no-shows, are non-refundable. To cancel, ask the chatbot ('cancel my booking') and provide your booking reference, or use the web portal. Refunds are processed within 3–5 business days to the original payment method. Monthly season tickets are non-refundable once activated.",
+    "category": "booking",
+    "tags": ["cancellation", "refund", "cancel", "no-show", "policy", "2 hours", "full refund"]
+  },
+  {
+    "doc_id": "booking_grace_period",
+    "title": "Grace Period and Late Arrival",
+    "content": "There is a 15-minute grace period after your booked start time — if you arrive up to 15 minutes late, your booking remains valid. Arriving more than 15 minutes after the start time may result in your reserved space being released to walk-in customers. If you are running late, contact the chatbot or call reception to hold your space (subject to availability). There is no grace period at exit: you must leave before your booked end time. If you overstay, the barriers will remain closed until you pay the additional hourly charges at the exit kiosk.",
+    "category": "booking",
+    "tags": ["grace period", "late arrival", "15 minutes", "overstay", "exit", "barrier"]
+  },
+  {
+    "doc_id": "booking_faq",
+    "title": "Booking FAQ",
+    "content": "Q: Can I book the same day? A: Yes, same-day bookings are accepted up to 30 minutes before the desired start time, subject to availability. Q: Can I book for multiple days? A: No — each booking is for a single operating day (the car park closes each evening). You must make separate bookings for each day. Q: What if my space is unavailable when I arrive? A: If a confirmed reserved space is unavailable due to a facility error, staff will offer an equivalent or upgraded space at no extra charge or issue a full refund. Q: Is my number plate required? A: Yes — ANPR cameras use your number plate to match your booking at entry. Q: Can I transfer my booking to someone else? A: No — bookings are tied to the registered vehicle number plate.",
+    "category": "booking",
+    "tags": ["FAQ", "same-day", "multi-day", "unavailable space", "ANPR", "transfer", "number plate"]
+  }
+]

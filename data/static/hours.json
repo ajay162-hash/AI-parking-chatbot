@@ -1,0 +1,30 @@
+[
+  {
+    "doc_id": "hours_weekday",
+    "title": "Weekday Operating Hours",
+    "content": "City Centre Parking Hub is open Monday to Friday from 06:00 to 23:00 (6 AM to 11 PM). Barriers open automatically at 06:00 and close at 23:00. Vehicles must exit before 23:00; any vehicle remaining after closing time will incur an overnight surcharge of £25 and must be collected the following morning from 06:00. The staffed reception desk is open Monday to Friday 07:00–20:00.",
+    "category": "hours",
+    "tags": ["hours", "weekday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "opening", "closing"]
+  },
+  {
+    "doc_id": "hours_weekend",
+    "title": "Weekend Operating Hours",
+    "content": "On Saturdays the car park is open from 07:00 to 22:00 (7 AM to 10 PM). On Sundays and UK Bank Holidays the car park is open from 08:00 to 21:00 (8 AM to 9 PM). The reception desk is staffed on Saturdays 08:00–18:00 and is closed on Sundays and Bank Holidays, though the chatbot remains available 24 hours for self-service queries and bookings.",
+    "category": "hours",
+    "tags": ["hours", "weekend", "Saturday", "Sunday", "bank holiday", "opening", "closing"]
+  },
+  {
+    "doc_id": "hours_ev_charging",
+    "title": "EV Charging Availability Hours",
+    "content": "EV charging bays in Zone C and Zone D are available during normal operating hours only (no overnight charging). Chargers are powered off 15 minutes before the car park closes. Charging sessions must be started at least 30 minutes before closing time to ensure the vehicle can be collected before barriers close. If a charging session is still active at closing time, staff will safely disconnect the cable and the vehicle owner will be notified by SMS.",
+    "category": "hours",
+    "tags": ["hours", "EV", "charging", "Zone C", "Zone D", "closing time"]
+  },
+  {
+    "doc_id": "hours_24h_note",
+    "title": "No Overnight or 24-Hour Parking",
+    "content": "City Centre Parking Hub does not offer 24-hour or overnight parking. The car park closes fully each evening (23:00 weekdays, 22:00 Saturdays, 21:00 Sundays and Bank Holidays). Reservations cannot span across the closing time. If you need overnight or multi-day parking, please consult nearby facilities: Riverside Long-Stay Car Park (open 24 hours, 0.4 miles away) or Central Station Multi-Storey (24 hours, 0.6 miles away).",
+    "category": "hours",
+    "tags": ["overnight", "24 hour", "no overnight", "long stay", "nearby parking"]
+  }
+]

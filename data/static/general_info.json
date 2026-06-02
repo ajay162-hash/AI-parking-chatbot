@@ -1,0 +1,30 @@
+[
+  {
+    "doc_id": "general_overview",
+    "title": "City Centre Parking Hub — Overview",
+    "content": "City Centre Parking Hub is a modern, multi-storey car park located in the heart of the business district. The facility comprises four zones (A, B, C and D) spread across three levels: Ground Floor (Level 0), Level 1, and Level 2. It offers 20 managed parking spaces accommodating a wide range of vehicle types, including standard cars, compact vehicles, electric vehicles, and drivers with reduced mobility. The facility is operated 7 days a week and is monitored by 24-hour CCTV. Automated number-plate recognition (ANPR) cameras are installed at all entry and exit barriers.",
+    "category": "general",
+    "tags": ["overview", "facility", "zones", "levels"]
+  },
+  {
+    "doc_id": "general_zones",
+    "title": "Parking Zones Description",
+    "content": "Zone A (Ground Floor, Level 0): Standard and compact spaces close to the main entrance. Ideal for short-stay visitors. Zone B (Ground Floor, Level 0): Mixed zone with standard spaces and two dedicated disabled-accessible bays near the main entrance ramp. One space is occasionally taken out of service for maintenance. Zone C (Level 1): Premium EV charging zone equipped with three Type-2 chargers (two 22 kW, one 50 kW CCS fast charger) plus two standard spaces. Recommended for EV drivers. Zone D (Level 2): Mixed zone with compact, standard, one EV charger, and one disabled-accessible bay near the lift. Best choice for longer stays.",
+    "category": "general",
+    "tags": ["zones", "zone A", "zone B", "zone C", "zone D", "EV", "disabled", "compact"]
+  },
+  {
+    "doc_id": "general_amenities",
+    "title": "Facility Amenities and Features",
+    "content": "The facility provides: 24-hour CCTV surveillance on all levels; well-lit walkways and stairwells; a passenger lift connecting all three levels (Ground, Level 1, Level 2); two stairwells at the north and south ends; a staffed reception desk on the Ground Floor open during operating hours; on-site customer service via the parking chatbot or phone (+44 20 7946 0100); contactless payment terminals at all exit barriers and the pay station in the lobby; accessible toilets on Level 1 near Zone C; bicycle racks in the Ground Floor lobby.",
+    "category": "general",
+    "tags": ["amenities", "lift", "CCTV", "accessibility", "payment", "toilets"]
+  },
+  {
+    "doc_id": "general_contact",
+    "title": "Contact Information",
+    "content": "Address: City Centre Parking Hub, 12 Commerce Street, Central Business District, EC1A 2BB. Phone: +44 20 7946 0100 (staffed during operating hours). Email: parking@cityhub.example.com. Chatbot: available 24 hours via this interface for bookings, queries, and real-time availability. For lost property or security incidents outside staffed hours, call the 24-hour security line: +44 20 7946 0199.",
+    "category": "general",
+    "tags": ["contact", "phone", "email", "address", "security"]
+  }
+]

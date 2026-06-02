@@ -1,0 +1,37 @@
+[
+  {
+    "doc_id": "location_address",
+    "title": "Address and GPS Coordinates",
+    "content": "City Centre Parking Hub is located at 12 Commerce Street, Central Business District, EC1A 2BB, London, UK. GPS coordinates: 51.5183° N, 0.1000° W. The car park entrance is on Commerce Street, opposite the Barclays branch. The exit barrier is on the parallel side street, Harper Lane. Post the postcode EC1A 2BB into any sat-nav or mapping app to navigate directly to the entrance.",
+    "category": "location",
+    "tags": ["address", "location", "GPS", "postcode", "EC1A 2BB", "Commerce Street"]
+  },
+  {
+    "doc_id": "location_public_transport",
+    "title": "Nearby Public Transport",
+    "content": "The nearest Underground stations are: Barbican (Circle, Metropolitan and Hammersmith & City lines) — 3-minute walk north on Commerce Street; Farringdon (Circle, Metropolitan, Hammersmith & City, and Elizabeth line) — 6-minute walk west. The nearest National Rail station is City Thameslink — 8-minute walk south. Bus stops: routes 56, 153 and 271 stop directly outside the Commerce Street entrance; routes 8 and 25 stop one block east on Cheapside.",
+    "category": "location",
+    "tags": ["transport", "underground", "tube", "bus", "Barbican", "Farringdon", "train", "public transport"]
+  },
+  {
+    "doc_id": "location_driving_directions",
+    "title": "Driving Directions",
+    "content": "From the M25 (west): take the A40 into the city, follow signs for EC1 via the Inner Ring Road, turn right onto Aldersgate Street, then left onto Commerce Street. From the A1 (north): head south through Islington, continue on St John Street, turn right at Clerkenwell Road then left onto Commerce Street. From the A2/Blackwall Tunnel (south-east): cross London Bridge, follow signs for Barbican on the A1211, then right onto Commerce Street. On-street parking in the immediate area is pay-and-display only and limited to 1 hour between 08:00–18:30 weekdays.",
+    "category": "location",
+    "tags": ["directions", "driving", "M25", "A40", "A1", "route", "Aldersgate", "Clerkenwell"]
+  },
+  {
+    "doc_id": "location_nearby_landmarks",
+    "title": "Nearby Landmarks",
+    "content": "City Centre Parking Hub is within walking distance of: the Barbican Centre (arts and events, 4-minute walk); the Museum of London (5-minute walk); Guildhall (8-minute walk); St Paul's Cathedral (12-minute walk); the Old Bailey (10-minute walk). It is a convenient base for visitors to EC1, EC2 and EC4 business districts. Nearby shops and restaurants include Westfield City (5-minute walk north-east) and Smithfield Market (7-minute walk west).",
+    "category": "location",
+    "tags": ["landmarks", "Barbican", "St Pauls", "museum", "shopping", "restaurants", "Smithfield"]
+  },
+  {
+    "doc_id": "location_entry_exit",
+    "title": "Entrance and Exit Points",
+    "content": "Vehicle entrance: Commerce Street, EC1A 2BB — barrier-controlled, open during operating hours. ANPR cameras register your number plate on entry. Vehicle exit: Harper Lane (the side street parallel to Commerce Street) — barrier-controlled. Please retrieve your ticket or confirm your booking reference at the exit kiosk. Pedestrian entrance/exit: there is a 24-hour pedestrian access door on the north side of the building on Commerce Street (code-locked — code available from reception or via chatbot). Height restriction: maximum vehicle height 2.1 m.",
+    "category": "location",
+    "tags": ["entrance", "exit", "ANPR", "barrier", "height restriction", "pedestrian access", "Harper Lane"]
+  }
+]
