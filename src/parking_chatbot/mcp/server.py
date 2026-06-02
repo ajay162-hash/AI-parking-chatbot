@@ -102,7 +102,7 @@ def _get_db() -> ParkingDB:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(name="search_parking_info")
 def search_parking_info_tool(query: str, category: Optional[str] = None) -> str:
     """Search the parking facility knowledge base.
 
@@ -118,7 +118,7 @@ def search_parking_info_tool(query: str, category: Optional[str] = None) -> str:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(name="check_availability")
 def check_availability_tool(
     start_time: str,
     end_time: str,
@@ -140,7 +140,7 @@ def check_availability_tool(
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(name="get_reservation_status")
 async def get_reservation_status_tool(reservation_id: str) -> str:
     """Look up a reservation by booking ID.
 
@@ -176,7 +176,7 @@ async def get_reservation_status_tool(reservation_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(name="list_parking_spaces")
 async def list_parking_spaces_tool(status: Optional[str] = None) -> str:
     """List all parking spaces, optionally filtered by operational status.
 

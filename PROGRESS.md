@@ -6,7 +6,7 @@
 |-------|-------|--------|
 | **Stage 1** | RAG Chatbot | ✅ **Complete & live-verified** |
 | **Stage 2** | Human-in-the-Loop Agent | ✅ **Complete** |
-| **Stage 3** | MCP Server | ⏳ Not started |
+| **Stage 3** | MCP Server | ✅ **Complete** |
 | **Stage 4** | LangGraph Orchestration | ⏳ Not started |
 
 > **Note:** "Milestone 1–4" in this repo maps exclusively to **Stage 1** (RAG Chatbot).  
@@ -376,3 +376,112 @@ graph.invoke(Command(resume={"decision": "refuse", "reason": "..."}), config)
 | **M4** | `HitlState`, `collect_node`, `validate_node` | +48 (345 total) | `2223f692` |
 | **M5** | `availability_node`, `approval_node`, `approved_node`, `refused_node` | +29 (374 total) | `4c738864` |
 | **M6** | `hitl/graph.py` (compiled graph), `test_hitl_graph.py` (integration tests), `hitl_demo.py` | ~20 (394 total) | _(this commit)_ |
+
+---
+
+## ✅ Stage 3 COMPLETE — MCP Server
+
+> **Total tests at Stage 3 completion: 434 passing, 0 failures.**  
+> *(429 unit/integration + 5 smoke tests)*
+
+### MCP Architecture
+
+```
+src/parking_chatbot/
+└── mcp/
+    ├── __init__.py     Package marker
+    └── server.py       FastMCP app — 4 read-only tools, stdio transport
+
+mcp_demo.py             Interactive demo: spawns server subprocess, calls all 4 tools
+tests/
+├── test_mcp_tools.py   26 unit tests — tool functions called directly, DB/retriever mocked
+└── test_mcp_smoke.py    5 smoke tests — real subprocess + real MCP ClientSession
+```
+
+### READ-ONLY BOUNDARY
+
+The MCP server is **intentionally read-only by design**.  No write or mutation
+tools are exposed.  All reservation write paths are guarded by the Stage 2 HITL
+approval workflow (`hitl/graph.py`).
+
+The constraint is documented:
+- At the top of `mcp/server.py` in a `READ-ONLY BY DESIGN` module docstring
+- In the `FastMCP` app `instructions=` string (visible to any MCP client that
+  inspects the server manifest)
+
+**Future maintainers:** do not add `save_reservation` or any mutation tool here
+without first understanding the approval workflow in `hitl/graph.py`.
+
+### Tools Exposed
+
+| MCP Tool Name | Delegates To | Notes |
+|---|---|---|
+| `search_parking_info` | `agent.tools.search_parking_info.invoke()` | RAG + PII-filtered |
+| `check_availability` | `agent.tools.check_availability.invoke()` | ISO-8601 UTC args |
+| `get_reservation_status` | `ParkingDB.get_reservation()` directly | PII-filtered JSON |
+| `list_parking_spaces` | `ParkingDB.list_parking_spaces()` directly | PII-filtered JSON |
+
+Zero duplication: the first two tools delegate to the existing LangChain tool objects
+from `agent/tools.py`.  The last two call `ParkingDB` methods directly (same pattern
+used by `agent/tools.py`).
+
+### PII Policy at the MCP Boundary
+
+Both DB-derived tools apply `get_pii_filter().filter()` to the full JSON payload
+before it leaves the server process.  This ensures MCP clients (which may be
+external agents) never see raw PII.  Verified by:
+- `test_pii_filter_is_called_on_output` (unit test, mocked filter)
+- `test_email_in_notes_redacted_by_real_filter` (unit test, real regex filter)
+- `test_list_parking_spaces_via_protocol` (smoke test, real subprocess, real filter)
+
+The Stage 2 scope rule is preserved:
+> *Internal trusted code (HITL nodes) sees real data; the protocol surface sees
+> redacted output.*
+
+### Transport
+
+**stdio** — the standard for local MCP clients.  Works with Claude Desktop,
+Cursor, VS Code MCP extensions, and the Python `mcp.client` library out of the box.
+
+To switch to streamable-HTTP for a remote deployment:
+```python
+mcp.run(transport="streamable-http", host="0.0.0.0", port=8000)
+```
+
+### Smoke Test DB Isolation
+
+Each smoke test creates a fresh `tmp_path / "smoke.db"` SQLite file, seeds it
+with known test data (one space + one reservation), then launches the server
+subprocess with `env={"SQLITE_PATH": str(db_path)}`.
+
+Because `_get_db()` calls `get_settings().sqlite_path` at invocation time
+(not at import), the subprocess picks up the env-var override on every tool call.
+Production data at `data/dynamic/parking.db` is **never opened** by smoke tests.
+
+### Connecting External Clients
+
+Add to your MCP client config (Claude Desktop, Cursor, VS Code):
+
+```json
+{
+  "parking-reservation": {
+    "command": "python",
+    "args": ["-m", "parking_chatbot.mcp.server"],
+    "env": {
+      "SQLITE_PATH": "/absolute/path/to/parking.db",
+      "GROQ_API_KEY": "<your-groq-api-key>"
+    }
+  }
+}
+```
+
+The server exposes its tool manifest via the MCP `initialize` handshake; clients
+can call `list_tools()` to discover all 4 tools and their input schemas.
+
+### Stage 3 Milestone Breakdown
+
+| Milestone | Content | Tests added | Commit |
+|-----------|---------|-------------|--------|
+| **M7** | `mcp/` package, `server.py` (4 tools, read-only, PII-filtered), `test_mcp_tools.py` (26 unit tests) | +26 (429 total) | `8daf6a7f` |
+| **M8** | `test_mcp_smoke.py` (5 smoke tests), `mcp_demo.py`, PROGRESS.md | +5 (434 total) | _(this commit)_ |
+
