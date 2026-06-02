@@ -317,7 +317,61 @@ def collect_node(state: HitlState) -> dict[str, Any]:
     history = list(state.get("messages", []))
     llm = _get_collect_llm()
 
+    # ── Diagnostic: log every message being sent to the collect LLM ───────
+    log.debug(
+        "collect_node: sending %d messages to collect LLM (system + %d history)",
+        1 + len(history),
+        len(history),
+    )
+    for _idx, _m in enumerate(history):
+        _mtype = type(_m).__name__
+        _raw = _m.content or ""
+        if isinstance(_raw, list):
+            _raw = " ".join(b.get("text", "") for b in _raw if isinstance(b, dict))
+        _short = str(_raw)[:120].replace("\n", "\\n")
+        _tcs = getattr(_m, "tool_calls", None) or []
+        _tc_str = ""
+        if _tcs:
+            _tc_str = " tc=" + str(
+                [{"name": t["name"], "id": t.get("id"), "args": t.get("args", {})}
+                 for t in _tcs]
+            )
+        _tcid = getattr(_m, "tool_call_id", None)
+        _tcid_str = f" tool_call_id={_tcid!r}" if _tcid else ""
+        log.debug(
+            "  collect_node history[%d] %s: %r%s%s",
+            _idx, _mtype, _short, _tc_str, _tcid_str,
+        )
+    # ── end diagnostic ─────────────────────────────────────────────────────
+
     response: AIMessage = llm.invoke([system_message] + history)
+
+    # ── Diagnostic: log the collect LLM response ──────────────────────────
+    _resp_content = response.content or ""
+    if isinstance(_resp_content, list):
+        _resp_content = " ".join(
+            b.get("text", "") for b in _resp_content if isinstance(b, dict)
+        )
+    _resp_tcs = getattr(response, "tool_calls", None) or []
+    log.debug(
+        "collect_node RESPONSE: content=%r  has_tool_calls=%s",
+        str(_resp_content)[:200],
+        bool(_resp_tcs),
+    )
+    if _resp_tcs:
+        for _ti, _tc in enumerate(_resp_tcs):
+            log.debug(
+                "  collect_node tc[%d]: name=%r  id=%r  arg_keys=%s",
+                _ti, _tc.get("name"), _tc.get("id"),
+                list(_tc.get("args", {}).keys()),
+            )
+            log.debug(
+                "  collect_node tc[%d] args: %s",
+                _ti, _tc.get("args", {}),
+            )
+    else:
+        log.debug("  collect_node: no tool_calls in response")
+    # ── end diagnostic ─────────────────────────────────────────────────────
 
     # Start with the LLM response; clear any previous collect_error by default
     updates: dict[str, Any] = {
