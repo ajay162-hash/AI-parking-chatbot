@@ -1,0 +1,34 @@
+# Virtual environment
+.venv/
+
+# Secrets — NEVER commit real credentials
+.env
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Test / coverage artefacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build outputs
+build/
+dist/
+*.egg-info/
+
+# Dynamic data — SQLite databases and ChromaDB persistence
+data/dynamic/*.db
+data/chroma/*
+# Keep directory placeholders in version control
+!data/dynamic/.gitkeep
+!data/chroma/.gitkeep
+!data/static/.gitkeep
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
