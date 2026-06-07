@@ -178,10 +178,52 @@ def _build_collect_prompt(state: HitlState) -> str:
             "Please ask the user to choose one of these space IDs.\n"
         )
 
+    # When space_id is the next field to collect, proactively fetch and show
+    # the available spaces so the LLM can present them and the user knows
+    # which IDs to choose from.  Never let the LLM invent a space_id.
+    spaces_block = ""
+    need_space = (
+        not state.get("reservation_space_id")
+        and state.get("user_name")
+        and state.get("user_surname")
+        and state.get("user_car_number")
+        and not state.get("available_alternatives")  # already shown via alts_block
+    )
+    if need_space:
+        try:
+            settings = get_settings()
+            db = ParkingDB(settings.sqlite_path)
+            spaces = _run_async(_list_all_available_async(db))
+            if spaces:
+                rows = [
+                    f"  {sp.space_id}  "
+                    f"Zone {sp.zone}  "
+                    f"{getattr(sp.space_type, 'value', sp.space_type)}  "
+                    f"£{sp.price_per_hour:.2f}/hr"
+                    + (f"  Floor {sp.floor}" if sp.floor is not None else "")
+                    for sp in spaces
+                ]
+                spaces_block = (
+                    "\n[AVAILABLE PARKING SPACES — choose one of these IDs]\n"
+                    + "\n".join(rows)
+                    + "\n"
+                )
+            else:
+                spaces_block = "\n[INFO] No parking spaces are currently available.\n"
+        except Exception as _e:  # noqa: BLE001
+            log.warning("Could not fetch available spaces for prompt: %s", _e)
+
+    space_id_rule = (
+        "\n- CRITICAL: NEVER invent, guess, or assume a space_id. "
+        "Only accept a space ID the user explicitly states in their message."
+        if not state.get("reservation_space_id")
+        else ""
+    )
+
     return f"""You are a parking reservation assistant collecting booking details.
 
 Collected so far:
-{status_block}{error_block}{alts_block}
+{status_block}{error_block}{alts_block}{spaces_block}
 Instructions:
 - Ask politely for the NEXT missing field only (do not bundle multiple questions).
 - When the user provides a value, call update_reservation_fields immediately to record it.
@@ -189,7 +231,9 @@ Instructions:
   (example: "tomorrow 2 pm BST" -> "2026-06-03T13:00:00+00:00").
 - Accept vehicle plates in common formats (e.g. "AB12 CDE", "ABC123") and pass as-is.
 - Do NOT ask for fields already marked [DONE].
-- Acknowledge each value the user provides before moving to the next field."""
+- Acknowledge each value the user provides before moving to the next field.
+- When asking for the parking space ID, present the available spaces listed above and
+  ask the user which one they want.{space_id_rule}"""
 
 
 def _process_field_update(
@@ -391,6 +435,32 @@ def collect_node(state: HitlState) -> dict[str, Any]:
                 updates["messages"].append(tm)
                 break  # one tool call per turn is sufficient
 
+        # When the LLM returned only a tool call (content is empty), it saved
+        # the field but did not generate a user-facing follow-up question.
+        # _extract_last_ai_content skips tool-call AIMessages, so the API would
+        # return the *previous* question unchanged (stale repeat).
+        # Fix: make a second LLM call with the ToolMessage in context so the
+        # model sees the saved value and generates the next question in the
+        # same turn.
+        if not response.content:
+            # Merge field updates into a temporary state copy so the prompt
+            # correctly shows newly-saved fields as [DONE].
+            updated_state: dict[str, Any] = {
+                **state,
+                **{k: v for k, v in updates.items() if k != "messages"},
+            }
+            follow_up_system = SystemMessage(content=_build_collect_prompt(updated_state))
+            # History for the follow-up call: original history + the
+            # tool-call AIMessage + ToolMessage just appended to updates.
+            follow_up_history = history + updates["messages"]
+            follow_up: AIMessage = llm.invoke([follow_up_system] + follow_up_history)
+            log.debug(
+                "collect_node FOLLOW-UP: content=%r  has_tool_calls=%s",
+                str(follow_up.content)[:200],
+                bool(getattr(follow_up, "tool_calls", None)),
+            )
+            updates["messages"].append(follow_up)
+
     return updates
 
 
@@ -505,6 +575,12 @@ async def _query_available_spaces_async(
     """Return available spaces for the requested window (async helper)."""
     await db.init_schema()
     return await db.get_available_spaces(dt_start, dt_end)
+
+
+async def _list_all_available_async(db: ParkingDB) -> list:
+    """Return all spaces with AVAILABLE status (no time-window filter)."""
+    await db.init_schema()
+    return await db.list_parking_spaces(status="AVAILABLE")
 
 
 async def _query_parking_space_async(db: ParkingDB, space_id: str) -> Any:

@@ -141,7 +141,10 @@ async def test_info_question_routes_to_rag_agent():
         result = await supervisor_node(state)
 
     assert result["route"] == "rag_agent"
-    assert result["messages"] == [llm_response]
+    assert len(result["messages"]) == 2
+    assert result["messages"][0] is llm_response
+    assert isinstance(result["messages"][1], ToolMessage)
+    assert result["messages"][1].name == "transfer_to_rag_agent"
 
 
 async def test_faq_question_routes_to_rag_agent():
@@ -177,7 +180,10 @@ async def test_booking_intent_routes_to_hitl_agent():
         result = await supervisor_node(state)
 
     assert result["route"] == "hitl_agent"
-    assert result["messages"] == [llm_response]
+    assert len(result["messages"]) == 2
+    assert result["messages"][0] is llm_response
+    assert isinstance(result["messages"][1], ToolMessage)
+    assert result["messages"][1].name == "transfer_to_hitl_agent"
 
 
 async def test_reserve_intent_routes_to_hitl_agent():

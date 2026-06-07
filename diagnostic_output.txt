@@ -1,0 +1,191 @@
+﻿.venv\Scripts\python : DEBUG    parking_chatbot.hitl.nodes  collect_node: sending 
+4 messages to collect LLM (system + 3 history)
+At line:1 char:33
++ ... G="utf-8" ; .venv\Scripts\python supervisor_demo.py --path refuse_the ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (DEBUG    parkin...em + 3 history):St 
+   ring) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[0] HumanMessage: 
+'Please book space SV-D2 for me. First name: Jordan, surname: Retry, plate 
+XY34ZZZ. From 2030-05-26T14:00:00+00:00 to 203'
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[1] AIMessage: '' 
+tc=[{'name': 'transfer_to_hitl_agent', 'id': 'dtye4pkq7', 'args': {'reason': 
+'User wants to book a specific parking space, SV-D2, for a defined time 
+period.'}}]
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[2] ToolMessage: 
+'Transfer accepted.' tool_call_id='dtye4pkq7'
+DEBUG    parking_chatbot.hitl.nodes  collect_node RESPONSE: content=''  
+has_tool_calls=True
+DEBUG    parking_chatbot.hitl.nodes    collect_node tc[0]: 
+name='update_reservation_fields'  id='wpv0gkm2t'  arg_keys=['car_number', 
+'end_time', 'name', 'space_id', 'start_time', 'surname']
+DEBUG    parking_chatbot.hitl.nodes    collect_node tc[0] args: {'car_number': 
+'XY34ZZZ', 'end_time': '2030-05-26T16:00:00+00:00', 'name': 'Jordan', 'space_id': 
+'SV-D2', 'start_time': '2030-05-26T14:00:00+00:00', 'surname': 'Retry'}
+DEBUG    parking_chatbot.hitl.nodes  collect_node: sending 8 messages to collect 
+LLM (system + 7 history)
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[0] HumanMessage: 
+'Please book space SV-D2 for me. First name: Jordan, surname: Retry, plate 
+XY34ZZZ. From 2030-05-26T14:00:00+00:00 to 203'
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[1] AIMessage: '' 
+tc=[{'name': 'transfer_to_hitl_agent', 'id': 'dtye4pkq7', 'args': {'reason': 
+'User wants to book a specific parking space, SV-D2, for a defined time 
+period.'}}]
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[2] ToolMessage: 
+'Transfer accepted.' tool_call_id='dtye4pkq7'
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[3] AIMessage: '' 
+tc=[{'name': 'update_reservation_fields', 'id': 'wpv0gkm2t', 'args': 
+{'car_number': 'XY34ZZZ', 'end_time': '2030-05-26T16:00:00+00:00', 'name': 
+'Jordan', 'space_id': 'SV-D2', 'start_time': '2030-05-26T14:00:00+00:00', 
+'surname': 'Retry'}}]
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[4] ToolMessage: 
+'{"user_name": "Jordan", "user_surname": "Retry", "user_car_number": "XY34ZZZ", 
+"reservation_space_id": "SV-D2", "reserva' tool_call_id='wpv0gkm2t'
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[5] AIMessage: 'Your 
+parking reservation request has been declined. Reason: demo refusal ΓÇö testing 
+retry. Would you like to try a differ'
+DEBUG    parking_chatbot.hitl.nodes    collect_node history[6] HumanMessage: 
+'Please try again with the same details.'
+DEBUG    parking_chatbot.hitl.nodes  collect_node RESPONSE: content=''  
+has_tool_calls=True
+DEBUG    parking_chatbot.hitl.nodes    collect_node tc[0]: 
+name='update_reservation_fields'  id='4wtthmv84'  arg_keys=['car_number', 
+'end_time', 'name', 'space_id', 'start_time', 'surname']
+DEBUG    parking_chatbot.hitl.nodes    collect_node tc[0] args: {'car_number': 
+'XY34ZZZ', 'end_time': '2030-05-26T16:00:00+00:00', 'name': 'Jordan', 'space_id': 
+'SV-D2', 'start_time': '2030-05-26T14:00:00+00:00', 'surname': 'Retry'}
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  SUPERVISOR DEMO ΓÇö PATH: refuse_then_retry
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Strategy: refuse first, then user retries ΓÇö supervisor short-circuits LLM.
+
+  Ensuring demo spaces are seeded ΓÇª
+
+  User: Please book space SV-D2 for me. First name: Jordan, surname: Retry, plate XY34ZZZ. From 2030-05-26T14:00:00+00:00 to 2030-05-26T16:00:00+00:00.
+
+  Step 1 ΓÇö Supervisor routes to HITL ΓåÆ interrupt reached ΓÇª
+
+  ΓòöΓòÉΓòÉ TELEMETRY ΓÇö after Step 1 (first HITL interrupt) ΓòÉΓòÉΓòù
+  snap.values keys      : ['messages', 'route']
+  snap.next             : ('hitl_agent',)
+  num tasks             : 1
+  task[0]  name='hitl_agent'  interrupts=1
+  booking_retry_pending : None
+  route                 : 'hitl_agent'
+
+  ΓöÇΓöÇ subgraph inner state  task[0] (hitl_agent) ΓöÇΓöÇ
+    collect_error                 : None
+    user_name                     : 'Jordan'
+    user_surname                  : 'Retry'
+    user_car_number               : 'XY34ZZZ'
+    reservation_space_id          : 'SV-D2'
+    reservation_start_time        : '2030-05-26T14:00:00+00:00'
+    reservation_end_time          : '2030-05-26T16:00:00+00:00'
+    pending_reservation_id        : 'db2fbccc-fabe-45eb-865c-9ec86d545a28'
+    available_alternatives        : None
+    approval_decision             : None
+    refusal_reason                : None
+    fields_complete()             : True
+
+  ΓöÇΓöÇ parent messages (3 total) ΓöÇΓöÇ
+  [00] HumanMessage    'Please book space SV-D2 for me. First name: Jordan, surname: Retry, plate XY34ZZ'
+  [01] AIMessage       ''  tc=[{'name': 'transfer_to_hitl_agent', 'args': {'reason': 'User wants to book a specific parking space, SV-D2, for a defined time period.'}}]
+  [02] ToolMessage     'Transfer accepted.'  tool_call_id='dtye4pkq7'
+  ΓòÜΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓò¥
+
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Step 2 ΓÇö First interrupt reached
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Pending booking ID: db2fbccc-fabe-45eb-865c-9ec86d545a28
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Step 3 ΓÇö Refusing (demo mode)
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Decision: REFUSE  reason=demo refusal
+
+  Bot (decline): Your parking reservation request has been declined. Reason: demo refusal ΓÇö testing retry. Would you like to try a different time or space?
+
+  booking_retry_pending in state: True
+
+  ΓòöΓòÉΓòÉ TELEMETRY ΓÇö after Step 3 (refuse complete, before retry) ΓòÉΓòÉΓòù
+  snap.values keys      : ['messages', 'route', 'booking_retry_pending', 'user_name', 'user_surname', 'user_car_number', 'reservation_space_id', 'reservation_start_time', 'reservation_end_time', 'pending_reservation_id', 'available_alternatives', 'approval_decision', 'refusal_reason', 'collect_error']
+  snap.next             : ()
+  num tasks             : 0
+  booking_retry_pending : True
+  route                 : None
+
+  ΓöÇΓöÇ parent messages (6 total) ΓöÇΓöÇ
+  [00] HumanMessage    'Please book space SV-D2 for me. First name: Jordan, surname: Retry, plate XY34ZZ'
+  [01] AIMessage       ''  tc=[{'name': 'transfer_to_hitl_agent', 'args': {'reason': 'User wants to book a specific parking space, SV-D2, for a defined time period.'}}]
+  [02] ToolMessage     'Transfer accepted.'  tool_call_id='dtye4pkq7'
+  [03] AIMessage       ''  tc=[{'name': 'update_reservation_fields', 'args': {'car_number': 'XY34ZZZ', 'end_time': '2030-05-26T16:00:00+00:00', 'name': 'Jordan', 'space_id': 'SV-D2', 'start_time': '2030-05-26T14:00:00+00:00', 'surname': 'Retry'}}]
+  [04] ToolMessage     '{"user_name": "Jordan", "user_surname": "Retry", "user_car_number": "XY34ZZZ", "'  tool_call_id='wpv0gkm2t'
+  [05] AIMessage       'Your parking reservation request has been declined. Reason: demo refusal ΓÇö testi'
+  ΓòÜΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓò¥
+
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Step 4 ΓÇö User retries
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  User: Please try again with the same details.
+
+  Supervisor will SHORT-CIRCUIT (no LLM call) ΓÇö booking_retry_pending flag detected.
+
+  ΓòöΓòÉΓòÉ TELEMETRY ΓÇö after Step 4 (second HITL interrupt) ΓòÉΓòÉΓòù
+  snap.values keys      : ['messages', 'route', 'booking_retry_pending', 'user_name', 'user_surname', 'user_car_number', 'reservation_space_id', 'reservation_start_time', 'reservation_end_time', 'pending_reservation_id', 'available_alternatives', 'approval_decision', 'refusal_reason', 'collect_error']
+  snap.next             : ('hitl_agent',)
+  num tasks             : 1
+  task[0]  name='hitl_agent'  interrupts=1
+  booking_retry_pending : False
+  route                 : 'hitl_agent'
+
+  ΓöÇΓöÇ subgraph inner state  task[0] (hitl_agent) ΓöÇΓöÇ
+    collect_error                 : None
+    user_name                     : 'Jordan'
+    user_surname                  : 'Retry'
+    user_car_number               : 'XY34ZZZ'
+    reservation_space_id          : 'SV-D2'
+    reservation_start_time        : '2030-05-26T14:00:00+00:00'
+    reservation_end_time          : '2030-05-26T16:00:00+00:00'
+    pending_reservation_id        : '5a14993a-a221-43ab-ad84-bc130ce465fb'
+    available_alternatives        : None
+    approval_decision             : None
+    refusal_reason                : None
+    fields_complete()             : True
+
+  ΓöÇΓöÇ parent messages (7 total) ΓöÇΓöÇ
+  [00] HumanMessage    'Please book space SV-D2 for me. First name: Jordan, surname: Retry, plate XY34ZZ'
+  [01] AIMessage       ''  tc=[{'name': 'transfer_to_hitl_agent', 'args': {'reason': 'User wants to book a specific parking space, SV-D2, for a defined time period.'}}]
+  [02] ToolMessage     'Transfer accepted.'  tool_call_id='dtye4pkq7'
+  [03] AIMessage       ''  tc=[{'name': 'update_reservation_fields', 'args': {'car_number': 'XY34ZZZ', 'end_time': '2030-05-26T16:00:00+00:00', 'name': 'Jordan', 'space_id': 'SV-D2', 'start_time': '2030-05-26T14:00:00+00:00', 'surname': 'Retry'}}]
+  [04] ToolMessage     '{"user_name": "Jordan", "user_surname": "Retry", "user_car_number": "XY34ZZZ", "'  tool_call_id='wpv0gkm2t'
+  [05] AIMessage       'Your parking reservation request has been declined. Reason: demo refusal ΓÇö testi'
+  [06] HumanMessage    'Please try again with the same details.'
+  ΓòÜΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓò¥
+
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Step 5 ΓÇö Second interrupt reached (retry)
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  New pending booking ID: 5a14993a-a221-43ab-ad84-bc130ce465fb
+  Original fields preserved: name=Jordan, space=SV-D2
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Step 6 ΓÇö Auto-approving retry
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Decision: APPROVE
+
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Step 7 ΓÇö Final message to user
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  Bot: Your reservation has been approved! Booking ID: 5a14993a-a221-43ab-ad84-bc130ce465fb. Space: SV-D2 | 2030-05-26T14:00:00+00:00 ΓåÆ 2030-05-26T16:00:00+00:00. Name: Jordan Retry. Vehicle: [REG_PLATE].
+
+  booking_retry_pending cleared: True
+
+  refuse_then_retry path complete.
+

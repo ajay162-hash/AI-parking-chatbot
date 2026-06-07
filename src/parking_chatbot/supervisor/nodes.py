@@ -105,6 +105,21 @@ def _get_llm() -> ChatGroq:
     return llm.bind_tools(SUPERVISOR_TOOLS)
 
 
+def _get_synthesis_llm() -> ChatGroq:
+    """Return a plain ``ChatGroq`` instance with **no tools** bound.
+
+    Used exclusively for the MCP synthesis step so the LLM can only generate
+    a natural-language text reply and cannot accidentally call a transfer or
+    MCP tool.
+    """
+    settings = get_settings()
+    return ChatGroq(
+        api_key=settings.groq_api_key.get_secret_value(),
+        model=settings.groq_model,
+        temperature=0.0,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Supervisor node
 # ---------------------------------------------------------------------------
@@ -149,10 +164,28 @@ async def supervisor_node(state: SupervisorState) -> dict:
     system_msg = SystemMessage(content=_SYSTEM_PROMPT)
     messages = [system_msg, *state.get("messages", [])]
 
+    # Diagnostic: log history size and last few message types before LLM call
+    _history = state.get("messages", [])
+    log.debug(
+        "supervisor_node: calling LLM with %d history messages (system+%d)",
+        1 + len(_history),
+        len(_history),
+    )
+    for _i, _m in enumerate(_history[-8:], start=max(0, len(_history) - 8)):
+        _tc = getattr(_m, "tool_calls", None) or []
+        _tcid = getattr(_m, "tool_call_id", None)
+        log.debug(
+            "  supervisor history[%d] %s%s%s",
+            _i,
+            type(_m).__name__,
+            f" tool_calls={[t['name'] for t in _tc]}" if _tc else "",
+            f" tool_call_id={_tcid!r}" if _tcid else "",
+        )
+
     try:
         response = await llm.ainvoke(messages)
     except Exception as exc:  # noqa: BLE001
-        log.error("Supervisor LLM call failed: %s", exc)
+        log.error("Supervisor LLM call failed: %s", exc, exc_info=True)
         fallback = AIMessage(
             content="I'm sorry, I encountered a technical issue. Please try again."
         )
@@ -168,7 +201,13 @@ async def supervisor_node(state: SupervisorState) -> dict:
     # Transfer tool → delegate to sub-agent
     if tool_name in _TRANSFER_TOOLS:
         route = "rag_agent" if tool_name == "transfer_to_rag_agent" else "hitl_agent"
-        return {"route": route, "messages": [response]}
+        # Do NOT add the supervisor's routing AIMessage or synthetic ToolMessage to
+        # shared state.  Doing so inserts an extra AIMessage→ToolMessage block between
+        # every pair of human messages, creating consecutive assistant turns that the
+        # Groq API rejects with a 400 ("Tool use requires alternating human/assistant
+        # messages") once the history reaches ~3 turns.  The transfer is purely an
+        # internal routing decision; only user-facing content belongs in `messages`.
+        return {"route": route}
 
     # MCP tool → execute and synthesise a final reply in this same turn
     tool = _TOOL_MAP.get(tool_name)
@@ -189,10 +228,14 @@ async def supervisor_node(state: SupervisorState) -> dict:
         name=tool_name,
     )
 
-    # Second LLM call: synthesise a natural-language reply from the tool result
+    # Second LLM call: synthesise a natural-language reply from the tool result.
+    # Use a plain LLM (no tools bound) so the synthesis step can only produce
+    # a text response and cannot accidentally call transfer_to_hitl_agent or
+    # any other routing/MCP tool.
+    synthesis_llm = _get_synthesis_llm()
     messages_with_result = messages + [response, tool_msg]
     try:
-        final_response = await llm.ainvoke(messages_with_result)
+        final_response = await synthesis_llm.ainvoke(messages_with_result)
     except Exception as exc:  # noqa: BLE001
         log.error("Supervisor synthesis LLM call failed: %s", exc)
         final_response = AIMessage(content=str(tool_result))
