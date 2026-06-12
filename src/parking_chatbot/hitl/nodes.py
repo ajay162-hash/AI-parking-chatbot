@@ -75,6 +75,7 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -89,7 +90,7 @@ from parking_chatbot.config import get_settings
 from parking_chatbot.db.sqlite_db import ParkingDB
 from parking_chatbot.guardrails.pii_filter import get_pii_filter
 from parking_chatbot.hitl.state import HitlState, fields_complete, missing_fields
-from parking_chatbot.models import Reservation, ReservationStatus, UserDetails
+from parking_chatbot.models import Reservation, ReservationStatus, SpaceStatus, UserDetails
 
 log = logging.getLogger(__name__)
 
@@ -116,26 +117,84 @@ def _parse_utc(value: str) -> datetime:
 
 
 # ---------------------------------------------------------------------------
-# Field-extraction tool  (schema only — processed manually in collect_node)
+# Field-recording tools  (one per field — avoids Groq 400 null-arg errors)
 # ---------------------------------------------------------------------------
+# Each tool takes exactly the parameter(s) it records.  Using a single
+# multi-Optional tool caused Groq to reject calls where unused fields were
+# explicitly set to null (BadRequestError 400 "tool call validation failed").
 
 @tool
-def update_reservation_fields(
-    name: Optional[str] = None,
-    surname: Optional[str] = None,
-    car_number: Optional[str] = None,
-    space_id: Optional[str] = None,
-    start_time: Optional[str] = None,
-    end_time: Optional[str] = None,
-) -> str:
-    """Record one or more reservation fields extracted from the user's message.
+def set_name(name: str) -> str:
+    """Record the user's first name."""
+    return "name noted"
 
-    Call this whenever the user supplies any of: their first name, surname,
-    vehicle registration plate (car_number), parking space ID (space_id),
-    reservation start time (start_time) or end time (end_time).
-    Provide times in ISO-8601 UTC format, e.g. '2026-06-10T14:00:00+00:00'.
+
+@tool
+def set_surname(surname: str) -> str:
+    """Record the user's surname (last name)."""
+    return "surname noted"
+
+
+@tool
+def set_car_number(car_number: str) -> str:
+    """Record the vehicle registration plate number (e.g. 'AB12 CDE')."""
+    return "car number noted"
+
+
+@tool
+def set_space_id(space_id: str) -> str:
+    """Record the chosen parking space ID (e.g. 'A-01').
+    Only call this with a space ID the user has explicitly stated.
+    Never invent or guess a space ID.
     """
-    return "fields noted"
+    return "space id noted"
+
+
+@tool
+def set_start_time(start_time: str) -> str:
+    """Record the reservation start time.
+    Convert to ISO-8601 UTC before calling (e.g. '2026-06-10T14:00:00+00:00').
+    """
+    return "start time noted"
+
+
+@tool
+def set_end_time(end_time: str) -> str:
+    """Record the reservation end time.
+    Convert to ISO-8601 UTC before calling (e.g. '2026-06-10T16:00:00+00:00').
+    """
+    return "end time noted"
+
+
+@tool
+def set_time_range(start_time: str, end_time: str) -> str:
+    """Record BOTH start and end time when the user provides a range in one message
+    (e.g. 'from 2 pm to 4 pm', 'tomorrow 10 am until noon').
+    Convert both times to ISO-8601 UTC.
+    """
+    return "time range noted"
+
+
+@tool
+def cancel_booking() -> str:
+    """Cancel the current booking and reset all collected information.
+    Call this when the user says 'cancel', 'start over', 'forget it', etc.
+    """
+    return "booking cancelled"
+
+
+# Names of all collect-phase tools — used for dispatch in collect_node.
+_COLLECT_TOOL_NAMES = frozenset({
+    "set_name", "set_surname", "set_car_number",
+    "set_space_id", "set_start_time", "set_end_time",
+    "set_time_range", "cancel_booking",
+})
+
+_COLLECT_TOOLS = [
+    set_name, set_surname, set_car_number,
+    set_space_id, set_start_time, set_end_time,
+    set_time_range, cancel_booking,
+]
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +258,7 @@ def _build_collect_prompt(state: HitlState) -> str:
                     f"  {sp.space_id}  "
                     f"Zone {sp.zone}  "
                     f"{getattr(sp.space_type, 'value', sp.space_type)}  "
-                    f"£{sp.price_per_hour:.2f}/hr"
+                    f"₹{sp.price_per_hour:.2f}/hr"
                     + (f"  Floor {sp.floor}" if sp.floor is not None else "")
                     for sp in spaces
                 ]
@@ -224,16 +283,28 @@ def _build_collect_prompt(state: HitlState) -> str:
 
 Collected so far:
 {status_block}{error_block}{alts_block}{spaces_block}
+Tools available to record fields (call the matching one as soon as the user provides a value):
+  set_name(name)                        – user's first name
+  set_surname(surname)                  – user's surname
+  set_car_number(car_number)            – vehicle registration plate
+  set_space_id(space_id)               – parking space ID from the list above
+  set_start_time(start_time)           – start time in ISO-8601 UTC
+  set_end_time(end_time)               – end time in ISO-8601 UTC
+  set_time_range(start_time, end_time) – use this when user gives BOTH times at once
+  cancel_booking()                      – if user says cancel / start over
+
 Instructions:
 - Ask politely for the NEXT missing field only (do not bundle multiple questions).
-- When the user provides a value, call update_reservation_fields immediately to record it.
-- Convert any date/time the user mentions into ISO-8601 UTC before calling the tool
-  (example: "tomorrow 2 pm BST" -> "2026-06-03T13:00:00+00:00").
+- Call the matching tool as soon as the user provides a value.
+- The user is in India (IST, UTC+5:30). Always interpret natural-language times as IST.
+  Convert to UTC before calling set_start_time / set_end_time / set_time_range.
+  Example: "tomorrow 2 pm" from an Indian user = 2026-06-08T14:00:00+05:30 = 2026-06-08T08:30:00+00:00 UTC.
+  If the user gives start AND end in one message, call set_time_range with both.
 - Accept vehicle plates in common formats (e.g. "AB12 CDE", "ABC123") and pass as-is.
 - Do NOT ask for fields already marked [DONE].
 - Acknowledge each value the user provides before moving to the next field.
-- When asking for the parking space ID, present the available spaces listed above and
-  ask the user which one they want.{space_id_rule}"""
+- When asking for the parking space ID, present the available spaces listed above.
+- If you cannot parse a date/time, ask the user to rephrase — do NOT guess.{space_id_rule}"""
 
 
 def _process_field_update(
@@ -292,25 +363,49 @@ def _process_field_update(
             errors.append(f"Invalid car registration: {msg}")
 
     if args.get("space_id"):
-        v = str(args["space_id"]).strip()
-        if v:
-            updates["reservation_space_id"] = v
-        else:
+        v = str(args["space_id"]).strip().upper()
+        if not v:
             errors.append("Space ID cannot be blank.")
+        else:
+            # Validate against available spaces in the DB.
+            # If the DB is unreachable we fail-open (accept the ID as-is) so a
+            # transient DB error doesn't block the booking flow.
+            try:
+                _settings = get_settings()
+                _db = ParkingDB(_settings.sqlite_path)
+                _spaces = _run_async(_list_all_available_async(_db))
+                _valid_ids = {sp.space_id for sp in _spaces}
+                if _valid_ids and v not in _valid_ids:
+                    _fmt = ", ".join(sorted(_valid_ids))
+                    errors.append(
+                        f"'{v}' is not a valid available parking space. "
+                        f"Please choose one of: {_fmt}"
+                    )
+                else:
+                    updates["reservation_space_id"] = v
+            except Exception:  # noqa: BLE001
+                log.warning("Space ID DB lookup failed; accepting '%s' as-is.", v)
+                updates["reservation_space_id"] = v
 
     if args.get("start_time"):
         try:
             dt = _parse_utc(str(args["start_time"]))
             updates["reservation_start_time"] = dt.isoformat()
-        except (ValueError, TypeError) as exc:
-            errors.append(f"Invalid start time: {exc}")
+        except (ValueError, TypeError):
+            errors.append(
+                "I couldn't understand that start time. "
+                "Please try something like 'tomorrow 2 pm' or '2030-09-15T14:00:00+00:00'."
+            )
 
     if args.get("end_time"):
         try:
             dt = _parse_utc(str(args["end_time"]))
             updates["reservation_end_time"] = dt.isoformat()
-        except (ValueError, TypeError) as exc:
-            errors.append(f"Invalid end time: {exc}")
+        except (ValueError, TypeError):
+            errors.append(
+                "I couldn't understand that end time. "
+                "Please try something like 'tomorrow 4 pm' or '2030-09-15T16:00:00+00:00'."
+            )
 
     error_msg: Optional[str] = "; ".join(errors) if errors else None
     tm_content = json.dumps(updates) if updates else "No valid fields extracted."
@@ -319,14 +414,45 @@ def _process_field_update(
 
 
 def _get_collect_llm() -> Any:
-    """Return a ChatGroq instance bound with the update_reservation_fields tool."""
+    """Return a ChatGroq instance bound with all collect-phase field tools."""
     settings = get_settings()
     llm = ChatGroq(
         api_key=settings.groq_api_key.get_secret_value(),
         model=settings.groq_model,
         temperature=0.0,
     )
-    return llm.bind_tools([update_reservation_fields])
+    return llm.bind_tools(_COLLECT_TOOLS)
+
+
+def _invoke_llm_sync(llm: Any, messages: list, *, max_retries: int = 3) -> Any:
+    """Call ``llm.invoke(messages)`` with exponential back-off on rate-limit errors.
+
+    ``collect_node`` runs inside a LangGraph thread executor (not the async
+    event loop), so ``time.sleep()`` is safe here.
+    """
+    import re as _re
+    from groq import RateLimitError as _GroqRateLimitError  # noqa: PLC0415
+
+    for _attempt in range(max_retries):
+        try:
+            return llm.invoke(messages)
+        except _GroqRateLimitError as exc:
+            if _attempt < max_retries - 1:
+                _wait = 2 ** _attempt  # 1 s, 2 s
+                log.warning(
+                    "Collect LLM rate-limit hit; retrying in %ds (attempt %d/%d): %s",
+                    _wait, _attempt + 1, max_retries, exc,
+                )
+                time.sleep(_wait)
+            else:
+                log.error("Collect LLM call failed after %d retries: %s",
+                          max_retries, exc, exc_info=True)
+                _m = _re.search(r"try again in ([\d]+m[\d.]+s)", str(exc))
+                _hint = f" — retry in {_m.group(1)}" if _m else ""
+                raise RuntimeError(
+                    f"The service is temporarily at capacity (API quota limit reached){_hint}. "
+                    "Please wait a moment and try again."
+                ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +514,12 @@ def collect_node(state: HitlState) -> dict[str, Any]:
         )
     # ── end diagnostic ─────────────────────────────────────────────────────
 
-    response: AIMessage = llm.invoke([system_message] + history)
+    try:
+        response: AIMessage = _invoke_llm_sync(llm, [system_message] + history)
+    except RuntimeError as _rate_err:
+        # Rate limit fully exhausted — surface a readable message to the user
+        from langchain_core.messages import AIMessage as _AI  # noqa: PLC0415
+        return {"messages": [_AI(content=str(_rate_err))], "collect_error": None}
 
     # ── Diagnostic: log the collect LLM response ──────────────────────────
     _resp_content = response.content or ""
@@ -423,17 +554,32 @@ def collect_node(state: HitlState) -> dict[str, Any]:
         "collect_error": None,
     }
 
-    # Process the first update_reservation_fields tool call, if any
+    # Process all recognised collect-phase tool calls.
     if hasattr(response, "tool_calls") and response.tool_calls:
         for tc in response.tool_calls:
-            if tc["name"] == "update_reservation_fields":
+            if tc["name"] == "cancel_booking":
+                # Reset all booking fields and confirm cancellation.
+                updates.update({
+                    "user_name": None,
+                    "user_surname": None,
+                    "user_car_number": None,
+                    "reservation_space_id": None,
+                    "reservation_start_time": None,
+                    "reservation_end_time": None,
+                    "collect_error": None,
+                    "available_alternatives": None,
+                })
+                updates["messages"].append(
+                    ToolMessage(content="Booking cancelled.", tool_call_id=tc["id"])
+                )
+                break
+            if tc["name"] in _COLLECT_TOOL_NAMES:
                 field_updates, error_msg, tm = _process_field_update(tc)
                 updates.update(field_updates)
                 if error_msg:
                     updates["collect_error"] = error_msg
                 # Append ToolMessage so message history stays well-formed
                 updates["messages"].append(tm)
-                break  # one tool call per turn is sufficient
 
         # When the LLM returned only a tool call (content is empty), it saved
         # the field but did not generate a user-facing follow-up question.
@@ -453,7 +599,7 @@ def collect_node(state: HitlState) -> dict[str, Any]:
             # History for the follow-up call: original history + the
             # tool-call AIMessage + ToolMessage just appended to updates.
             follow_up_history = history + updates["messages"]
-            follow_up: AIMessage = llm.invoke([follow_up_system] + follow_up_history)
+            follow_up: AIMessage = _invoke_llm_sync(llm, [follow_up_system] + follow_up_history)
             log.debug(
                 "collect_node FOLLOW-UP: content=%r  has_tool_calls=%s",
                 str(follow_up.content)[:200],
@@ -580,7 +726,7 @@ async def _query_available_spaces_async(
 async def _list_all_available_async(db: ParkingDB) -> list:
     """Return all spaces with AVAILABLE status (no time-window filter)."""
     await db.init_schema()
-    return await db.list_parking_spaces(status="AVAILABLE")
+    return await db.list_parking_spaces(status=SpaceStatus.AVAILABLE)
 
 
 async def _query_parking_space_async(db: ParkingDB, space_id: str) -> Any:

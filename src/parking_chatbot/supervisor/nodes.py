@@ -40,8 +40,18 @@ Three execution paths inside ``supervisor_node``
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from typing import Any
+
+from groq import RateLimitError as _GroqRateLimitError
+
+
+def _extract_retry_after(error_text: str) -> str:
+    """Return ' — retry in Xm Ys' if the Groq error includes a wait hint."""
+    m = re.search(r"try again in ([\d]+m[\d.]+s)", error_text)
+    return f" — retry in {m.group(1)}" if m else ""
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_groq import ChatGroq
@@ -159,6 +169,19 @@ async def supervisor_node(state: SupervisorState) -> dict:
             "booking_retry_pending": False,
         }
 
+    # ── Path 2.5: mid-booking short-circuit ───────────────────────────────
+    # If a booking is already in progress (name collected but end-time or
+    # approval not yet reached), route directly to HITL without an LLM call.
+    # This avoids spending tokens on an obvious routing decision and prevents
+    # rate-limit failures mid-conversation.
+    _booking_started = bool(state.get("user_name"))
+    _booking_done = bool(
+        state.get("reservation_end_time") and state.get("pending_reservation_id")
+    )
+    if _booking_started and not _booking_done:
+        log.debug("supervisor_node: mid-booking short-circuit -> hitl_agent")
+        return {"route": "hitl_agent"}
+
     # ── Path 3: LLM-based tool-call routing ───────────────────────────────
     llm = _get_llm()
     system_msg = SystemMessage(content=_SYSTEM_PROMPT)
@@ -182,14 +205,39 @@ async def supervisor_node(state: SupervisorState) -> dict:
             f" tool_call_id={_tcid!r}" if _tcid else "",
         )
 
-    try:
-        response = await llm.ainvoke(messages)
-    except Exception as exc:  # noqa: BLE001
-        log.error("Supervisor LLM call failed: %s", exc, exc_info=True)
-        fallback = AIMessage(
-            content="I'm sorry, I encountered a technical issue. Please try again."
-        )
-        return {"route": None, "messages": [fallback]}
+    # Invoke the LLM with up to 3 retries on rate-limit (429) errors,
+    # using exponential back-off (1 s, 2 s, 4 s) between attempts.
+    _MAX_RETRIES = 3
+    response: AIMessage | None = None
+    for _attempt in range(_MAX_RETRIES):
+        try:
+            response = await llm.ainvoke(messages)
+            break
+        except _GroqRateLimitError as exc:
+            if _attempt < _MAX_RETRIES - 1:
+                _wait = 2 ** _attempt  # 1 s, 2 s
+                log.warning(
+                    "Supervisor rate-limit hit; retrying in %ds (attempt %d/%d): %s",
+                    _wait, _attempt + 1, _MAX_RETRIES, exc,
+                )
+                await asyncio.sleep(_wait)
+            else:
+                log.error("Supervisor LLM call failed after %d retries: %s",
+                          _MAX_RETRIES, exc, exc_info=True)
+                _wait_hint = _extract_retry_after(str(exc))
+                fallback = AIMessage(
+                    content=(
+                        f"The service is temporarily at capacity (API quota limit reached){_wait_hint}. "
+                        "Please wait a moment and try again."
+                    )
+                )
+                return {"route": None, "messages": [fallback]}
+        except Exception as exc:  # noqa: BLE001
+            log.error("Supervisor LLM call failed: %s", exc, exc_info=True)
+            fallback = AIMessage(
+                content="I'm sorry, I encountered a technical issue. Please try again."
+            )
+            return {"route": None, "messages": [fallback]}
 
     # No tool call → direct conversational reply
     if not response.tool_calls:

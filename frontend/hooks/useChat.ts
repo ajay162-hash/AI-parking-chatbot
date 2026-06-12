@@ -193,6 +193,7 @@ export function useChat(): UseChatReturn {
 
   const clearMessages = useCallback(() => {
     setMessages([]);
+    sessionIdRef.current = null;   // reset ref so next message starts a fresh session
     setSessionId(null);
     setAgentPhase("idle");
     setActiveAgent(null);

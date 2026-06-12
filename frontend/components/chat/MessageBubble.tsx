@@ -11,7 +11,8 @@ import type { ApprovalPayload, Message } from "@/lib/types";
 
 function formatTs(iso: string): string {
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
       month: "short",
       day: "numeric",
       year: "numeric",
