@@ -37,12 +37,12 @@ def _make_ai_message(content: str = "What is your name?") -> AIMessage:
     return AIMessage(content=content)
 
 
-def _make_ai_with_tool_call(args: dict[str, Any]) -> AIMessage:
+def _make_ai_with_tool_call(args: dict[str, Any], tool_name: str = "set_name") -> AIMessage:
     return AIMessage(
         content="",
         tool_calls=[
             {
-                "name": "update_reservation_fields",
+                "name": tool_name,
                 "args": args,
                 "id": "call_test_001",
                 "type": "tool_call",
@@ -87,8 +87,8 @@ def test_parse_utc_invalid_string_raises():
 # ---------------------------------------------------------------------------
 
 
-def _tc(args: dict[str, Any]) -> dict[str, Any]:
-    return {"name": "update_reservation_fields", "args": args, "id": "call_x"}
+def _tc(args: dict[str, Any], tool_name: str = "set_name") -> dict[str, Any]:
+    return {"name": tool_name, "args": args, "id": "call_x"}
 
 
 def test_process_field_update_name_and_surname():
@@ -156,14 +156,14 @@ def test_process_field_update_multiple_fields_all_extracted():
         "name": "Carol",
         "surname": "Jones",
         "car_number": "XY99 ZZZ",
-        "space_id": "C-03",
+        "space_id": "A-01",
         "start_time": "2026-06-10T09:00:00+00:00",
         "end_time": "2026-06-10T11:00:00+00:00",
     }))
     assert updates["user_name"] == "Carol"
     assert updates["user_surname"] == "Jones"
     assert updates["user_car_number"] == "XY99 ZZZ"
-    assert updates["reservation_space_id"] == "C-03"
+    assert updates["reservation_space_id"] == "A-01"
     assert "reservation_start_time" in updates
     assert "reservation_end_time" in updates
     assert error is None
@@ -211,7 +211,7 @@ def test_collect_node_extracts_name_and_surname_from_tool_call(monkeypatch):
 
 
 def test_collect_node_normalises_car_number(monkeypatch):
-    ai_response = _make_ai_with_tool_call({"car_number": "ef56 ghi"})
+    ai_response = _make_ai_with_tool_call({"car_number": "ef56 ghi"}, tool_name="set_car_number")
     monkeypatch.setattr(
         "parking_chatbot.hitl.nodes._get_collect_llm",
         lambda: _make_mock_llm(ai_response),
@@ -222,7 +222,7 @@ def test_collect_node_normalises_car_number(monkeypatch):
 
 
 def test_collect_node_sets_error_for_invalid_plate(monkeypatch):
-    ai_response = _make_ai_with_tool_call({"car_number": "!!"})
+    ai_response = _make_ai_with_tool_call({"car_number": "!!"}, tool_name="set_car_number")
     monkeypatch.setattr(
         "parking_chatbot.hitl.nodes._get_collect_llm",
         lambda: _make_mock_llm(ai_response),
@@ -234,7 +234,7 @@ def test_collect_node_sets_error_for_invalid_plate(monkeypatch):
 
 
 def test_collect_node_sets_error_for_naive_datetime(monkeypatch):
-    ai_response = _make_ai_with_tool_call({"start_time": "2026-06-10T10:00:00"})
+    ai_response = _make_ai_with_tool_call({"start_time": "2026-06-10T10:00:00"}, tool_name="set_start_time")
     monkeypatch.setattr(
         "parking_chatbot.hitl.nodes._get_collect_llm",
         lambda: _make_mock_llm(ai_response),
@@ -246,7 +246,7 @@ def test_collect_node_sets_error_for_naive_datetime(monkeypatch):
 
 
 def test_collect_node_appends_tool_message_for_tool_call(monkeypatch):
-    ai_response = _make_ai_with_tool_call({"name": "Eve"})
+    ai_response = _make_ai_with_tool_call({"name": "Eve"}, tool_name="set_name")
     monkeypatch.setattr(
         "parking_chatbot.hitl.nodes._get_collect_llm",
         lambda: _make_mock_llm(ai_response),
@@ -269,14 +269,23 @@ def test_collect_node_no_tool_message_when_no_tool_calls(monkeypatch):
 
 
 def test_collect_node_processes_only_first_tool_call(monkeypatch):
-    """Only the first update_reservation_fields call is processed per turn."""
+    """With split tools all tool calls in a response are processed (last write wins)."""
     ai_response = AIMessage(
         content="",
         tool_calls=[
-            {"name": "update_reservation_fields", "args": {"name": "First"}, "id": "call_1", "type": "tool_call"},
-            {"name": "update_reservation_fields", "args": {"name": "Second"}, "id": "call_2", "type": "tool_call"},
+            {"name": "set_name",    "args": {"name": "First"},    "id": "call_1", "type": "tool_call"},
+            {"name": "set_surname", "args": {"surname": "Second"}, "id": "call_2", "type": "tool_call"},
         ],
     )
+    monkeypatch.setattr(
+        "parking_chatbot.hitl.nodes._get_collect_llm",
+        lambda: _make_mock_llm(ai_response),
+    )
+    state = initial_hitl_state()
+    result = collect_node(state)
+    # Both tool calls processed — name from first call, surname from second
+    assert result.get("user_name") == "First"
+    assert result.get("user_surname") == "Second"
     monkeypatch.setattr(
         "parking_chatbot.hitl.nodes._get_collect_llm",
         lambda: _make_mock_llm(ai_response),

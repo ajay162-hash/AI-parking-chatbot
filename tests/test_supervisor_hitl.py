@@ -88,23 +88,27 @@ def _plain_ai(content: str) -> AIMessage:
 
 
 def _fill_all_fields_msg(space_id: str = _SPACE_ID) -> AIMessage:
-    """Collect LLM response that fills all six reservation fields at once."""
-    return AIMessage(
-        content="",
-        tool_calls=[{
-            "id": f"call_{uuid.uuid4().hex[:8]}",
-            "name": "update_reservation_fields",
-            "args": {
-                "name":       "Alice",
-                "surname":    "Smith",
-                "car_number": "AB12CDE",
-                "space_id":   space_id,
-                "start_time": _START,
-                "end_time":   _END,
-            },
-            "type": "tool_call",
-        }],
+    """Collect LLM response that fills all six reservation fields using split tools.
+
+    The non-empty ``content`` prevents ``collect_node`` from making a
+    follow-up LLM call (which would exhaust the mock's side_effect list).
+    """
+    msg = AIMessage(
+        content="All details recorded.",  # suppress follow-up call
+        tool_calls=[
+            {"id": f"call_{uuid.uuid4().hex[:8]}", "name": "set_name",
+             "args": {"name": "Alice"}, "type": "tool_call"},
+            {"id": f"call_{uuid.uuid4().hex[:8]}", "name": "set_surname",
+             "args": {"surname": "Smith"}, "type": "tool_call"},
+            {"id": f"call_{uuid.uuid4().hex[:8]}", "name": "set_car_number",
+             "args": {"car_number": "AB12CDE"}, "type": "tool_call"},
+            {"id": f"call_{uuid.uuid4().hex[:8]}", "name": "set_space_id",
+             "args": {"space_id": space_id}, "type": "tool_call"},
+            {"id": f"call_{uuid.uuid4().hex[:8]}", "name": "set_time_range",
+             "args": {"start_time": _START, "end_time": _END}, "type": "tool_call"},
+        ],
     )
+    return msg
 
 
 def _mock_supervisor_llm(*responses: AIMessage) -> MagicMock:

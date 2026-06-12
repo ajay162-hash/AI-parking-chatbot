@@ -235,9 +235,16 @@ class TestMcpToolDirect:
         )
         synthesis = _plain_msg("Space SV-01 is available for your requested time.")
         supervisor_llm = _mock_supervisor_llm(first_llm_response, synthesis)
+        synthesis_llm = MagicMock()
+        synthesis_llm.ainvoke = AsyncMock(
+            return_value=_plain_msg("Space SV-01 is available for your requested time.")
+        )
 
         with patch(
             "parking_chatbot.supervisor.nodes._get_llm", return_value=supervisor_llm
+        ), patch(
+            "parking_chatbot.supervisor.nodes._get_synthesis_llm",
+            return_value=synthesis_llm,
         ):
             result = await graph.ainvoke(
                 {"messages": [HumanMessage(content="Any spaces free tomorrow?")]},

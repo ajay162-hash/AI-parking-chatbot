@@ -599,7 +599,11 @@ def collect_node(state: HitlState) -> dict[str, Any]:
             # History for the follow-up call: original history + the
             # tool-call AIMessage + ToolMessage just appended to updates.
             follow_up_history = history + updates["messages"]
-            follow_up: AIMessage = _invoke_llm_sync(llm, [follow_up_system] + follow_up_history)
+            try:
+                follow_up: AIMessage = _invoke_llm_sync(llm, [follow_up_system] + follow_up_history)
+            except RuntimeError as _rate_err:
+                updates["messages"].append(AIMessage(content=str(_rate_err)))
+                return updates
             log.debug(
                 "collect_node FOLLOW-UP: content=%r  has_tool_calls=%s",
                 str(follow_up.content)[:200],

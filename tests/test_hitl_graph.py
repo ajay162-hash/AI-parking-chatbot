@@ -81,14 +81,36 @@ _END_TIME = "2026-07-01T12:00:00+00:00"
 
 
 def _tool_call_msg(**fields: Any) -> AIMessage:
-    """AIMessage with a single ``update_reservation_fields`` tool call."""
-    tc = {
-        "id": f"call_{uuid.uuid4().hex[:8]}",
-        "name": "update_reservation_fields",
-        "args": {k: v for k, v in fields.items()},
-        "type": "tool_call",
+    """AIMessage with split tool calls, one per supplied field."""
+    # Map field names to the split tool names introduced in the Groq-400 fix.
+    _field_to_tool = {
+        "name":       ("set_name",       "name"),
+        "surname":    ("set_surname",     "surname"),
+        "car_number": ("set_car_number",  "car_number"),
+        "space_id":   ("set_space_id",    "space_id"),
+        "start_time": ("set_start_time",  "start_time"),
+        "end_time":   ("set_end_time",    "end_time"),
     }
-    return AIMessage(content="", tool_calls=[tc])
+    # If both start_time and end_time are present, merge into set_time_range.
+    tcs = []
+    remaining = dict(fields)
+    if "start_time" in remaining and "end_time" in remaining:
+        tcs.append({
+            "id": f"call_{uuid.uuid4().hex[:8]}",
+            "name": "set_time_range",
+            "args": {"start_time": remaining.pop("start_time"),
+                     "end_time":   remaining.pop("end_time")},
+            "type": "tool_call",
+        })
+    for field, value in remaining.items():
+        tool_name, arg_key = _field_to_tool[field]
+        tcs.append({
+            "id": f"call_{uuid.uuid4().hex[:8]}",
+            "name": tool_name,
+            "args": {arg_key: value},
+            "type": "tool_call",
+        })
+    return AIMessage(content="", tool_calls=tcs)
 
 
 def _plain_msg(content: str = "Understood.") -> AIMessage:
@@ -97,8 +119,12 @@ def _plain_msg(content: str = "Understood.") -> AIMessage:
 
 
 def _fill_all_fields(space_id: str = "SPACE-01") -> AIMessage:
-    """Tool-call response that fills all six collection fields at once."""
-    return _tool_call_msg(
+    """Tool-call response that fills all six collection fields at once.
+
+    The non-empty ``content`` prevents ``collect_node`` from making a
+    follow-up LLM call (which would exhaust the mock's side_effect list).
+    """
+    msg = _tool_call_msg(
         name="Alice",
         surname="Smith",
         car_number="AB12CDE",
@@ -106,6 +132,8 @@ def _fill_all_fields(space_id: str = "SPACE-01") -> AIMessage:
         start_time=_START_TIME,
         end_time=_END_TIME,
     )
+    msg.content = "All details recorded."  # suppress follow-up call
+    return msg
 
 
 def _mock_llm(*responses: AIMessage) -> MagicMock:
