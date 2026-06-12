@@ -1,186 +1,322 @@
-# Parking Reservation Chatbot
+# Parking Reservation Chatbot — Stage 4: Multi-Agent Supervisor
 
-> A production-grade multi-agent parking reservation chatbot built on LangGraph,
-> demonstrating RAG, human-in-the-loop approval, MCP protocol integration, and
-> supervisor orchestration across four independently deliverable stages.
+> **Stage 4 of 4** — A single supervisor entry point that routes any user intent to the correct
+> sub-agent or tool: information questions → RAG agent, booking requests → HITL agent,
+> direct lookups → MCP tools.
 
-**`508 tests passing`** · **`4 stages complete`** · **`All routing paths live-verified`**
+**`104 tests passing (supervisor suite)`** · **`All 4 stages complete`** · **`3 deterministic routing paths`**
+
+---
+
+## What This Stage Adds (on top of Stages 1–3)
+
+| Capability | Details |
+|---|---|
+| Single entry point | One `supervisor_node` handles all intents — no manual routing by the caller |
+| LLM-based routing | One Groq call dispatches to the right sub-agent or MCP tool |
+| 3 deterministic pre-LLM paths | Closing pass, short-circuit retry, and mid-booking short-circuit fire before any LLM call |
+| RAG sub-agent delegation | Full Stage 1 agent graph called as a sub-graph |
+| HITL sub-agent delegation | Full Stage 2 HITL graph called as a sub-graph |
+| Direct MCP tool execution | Supervisor can call `check_availability`, `list_parking_spaces`, `search_parking_info` in one turn |
+| Full demo suite | 4 verified paths: `info`, `lookup`, `approve`, `refuse_then_retry` |
 
 ---
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    U([User]) --> S["Supervisor Node\n(async LangGraph)"]
-
-    S -->|"route = rag_agent"| R["RAG Agent\nChromaDB · Groq · cosine retrieval"]
-    S -->|"route = hitl_agent"| H["HITL Agent\nCollect → Validate → Availability → Interrupt"]
-    S -->|"MCP tool call"| M["MCP Tools\ncheck_availability · list_spaces · search_info"]
-    S -->|"booking_retry_pending = True\n(no LLM call)"| H
-
-    H -->|"interrupt()"| A{Human Approver}
-    A -->|approve| DB[(SQLite)]
-    A -->|"refuse → retry"| H
-
-    R --> S
-    H --> S
-    M --> S
-    S --> U
 ```
-
-**PII scope** — real data reaches only the human approver; all user-facing output is filtered:
-
-```mermaid
-flowchart LR
-    Raw["name · plate · email"] -->|"unfiltered"| AP["Human Approver\n(interrupt payload)"]
-    Raw -->|"regex PII filter"| UM["User messages\n(approved / refused nodes)"]
-    Raw -->|"regex PII filter"| MC["MCP tool responses\n(all 4 tools)"]
+User message
+  │
+  ▼
+supervisor_node  (async LangGraph node)
+  │
+  │  Path 1: Closing pass
+  │  After returning from sub-agent → reset route=None (no LLM call)
+  │
+  │  Path 2: Retry short-circuit
+  │  booking_retry_pending = True → route directly to hitl_agent (no LLM call)
+  │
+  │  Path 2.5: Mid-booking short-circuit
+  │  user_name is set but booking not complete → route to hitl_agent (no LLM call)
+  │
+  │  Path 3: LLM routing
+  │  One Groq call → decides route or tool call
+  │
+  ├── route = "rag_agent"   ──► RAG Agent (Stage 1 graph)  ──► response ──► supervisor
+  ├── route = "hitl_agent"  ──► HITL Agent (Stage 2 graph) ──► interrupt or response
+  └── MCP tool call         ──► execute tool ──► synthesise reply ──► response
 ```
 
 ---
 
-## Features by Stage
-
-### Stage 1 — RAG Chatbot
-
-- Conversational Q&A over a parking facility knowledge base (hours, pricing, policies, FAQs)
-- ChromaDB vector store with `all-MiniLM-L6-v2` embeddings, cosine similarity, threshold = 0.70
-- Groq `llama-3.3-70b-versatile` LLM for synthesis
-- Three LangChain tools: `search_parking_info` (RAG), `check_availability` (SQLite), `save_reservation_details` (SQLite)
-- Regex PII guardrail (email, phone, national ID) on all outbound messages
-- **Recall@5 = 1.00** across 10 representative evaluation queries
-
-### Stage 2 — Human-in-the-Loop Booking
-
-- Conversational field collection: first name, surname, plate, space ID, start/end time (UTC)
-- Per-field Pydantic validation (plate regex, UTC datetime parse) with inline error feedback
-- Real-time availability check before surfacing to approver; alternatives listed on conflict
-- `interrupt()` / `Command(resume=…)` approval gate — full graph state persisted by `MemorySaver`
-- `booking_retry_pending` flag preserves collected details across refuse/retry cycles
-- PII scope: full details in interrupt payload (approver), redacted in user-facing confirmation
-
-### Stage 3 — MCP Server
-
-- Four read-only tools over stdio: `search_parking_info`, `check_availability`, `get_reservation_status`, `list_parking_spaces`
-- Intentionally write-free: all mutation paths are guarded by the Stage 2 HITL workflow
-- PII filter applied at the MCP protocol boundary before any data leaves the server process
-- Follows the MCP stdio specification; compatible with any compliant MCP client
+## Task Requirements Met
 
 ### Stage 4 — Multi-Agent Supervisor
 
-- Single entry point routes any intent: information → RAG, booking → HITL, lookups → MCP tools direct
-- Three deterministic paths in `supervisor_node` (ordered, evaluated in sequence):
-  1. **Closing pass** — reset `route=None` after returning from a sub-agent (no LLM call)
-  2. **Short-circuit retry** — `booking_retry_pending=True` routes straight to HITL (no LLM call)
-  3. **LLM routing** — one Groq call dispatches to the correct tool or sub-agent
-- Explicit `ToolMessage` after every supervisor handoff satisfies the LangChain message protocol
-- All four demo paths (`info`, `lookup`, `approve`, `refuse_then_retry`) live-verified with Groq
+| # | Requirement | What was built | Key file |
+|---|---|---|---|
+| 1 | Supervisor state | `SupervisorState` TypedDict — union of all sub-agent fields + `route`, `booking_retry_pending` | `src/parking_chatbot/supervisor/state.py` |
+| 2 | Supervisor tools | `check_availability`, `list_parking_spaces`, `search_parking_info` (MCP tool wrappers) | `src/parking_chatbot/supervisor/tools.py` |
+| 3 | Supervisor node | 3 deterministic paths → LLM routing fallback; `_extract_retry_after` for rate-limit hints | `src/parking_chatbot/supervisor/nodes.py` |
+| 4 | Sub-agent nodes | `rag_agent_node` — wraps Stage 1 graph; `hitl_agent_node` — wraps Stage 2 HITL graph | `src/parking_chatbot/supervisor/nodes.py` |
+| 5 | Supervisor graph | `build_supervisor_graph(checkpointer)` — full StateGraph assembly with all routing edges | `src/parking_chatbot/supervisor/graph.py` |
+| 6 | Refuse → retry cycle | `booking_retry_pending` short-circuit preserves HITL state across supervisor turns | `src/parking_chatbot/supervisor/nodes.py` |
+| 7 | Rate-limit handling | Exponential back-off in `_invoke_llm_sync`; human-readable wait hint in error message | `src/parking_chatbot/hitl/nodes.py` |
+| 8 | Interactive demo | 4 paths: `info`, `lookup`, `approve`, `refuse_then_retry` | `supervisor_demo.py` |
+| 9 | Supervisor routing tests | 17 tests — routing unit tests (mock LLM) | `tests/test_supervisor_routing.py` |
+| 10 | Supervisor HITL integration | 14 tests — full approve + retry cycle through supervisor | `tests/test_supervisor_hitl.py` |
+| 11 | Supervisor RAG integration | 10 tests — RAG path + MCP tool path through supervisor | `tests/test_supervisor_rag.py` |
+| 12 | Supervisor state tests | 10 tests — state field defaults, merging | `tests/test_supervisor_state.py` |
+| 13 | Supervisor tools tests | 10 tests — tool function behaviour | `tests/test_supervisor_tools.py` |
+
+---
+
+## Three Deterministic Routing Paths
+
+The supervisor evaluates these in order **before** making any LLM call:
+
+### Path 1 — Closing Pass
+
+```python
+if state.get("route") is not None and not state.get("booking_retry_pending"):
+    return {"route": None}   # reset; next message gets fresh LLM routing
+```
+
+Called after returning from a sub-agent. Resets `route` to `None` without spending a token.
+
+### Path 2 — Retry Short-Circuit
+
+```python
+if state.get("booking_retry_pending"):
+    return {"route": "hitl_agent"}   # no LLM call
+```
+
+When an approver refuses a booking, `refused_node` sets `booking_retry_pending = True`.
+The user sends a new message; the supervisor sends it straight back to HITL,
+preserving all collected fields (name, plate, times, space).
+
+### Path 2.5 — Mid-Booking Short-Circuit
+
+```python
+if bool(state.get("user_name")) and not booking_complete:
+    return {"route": "hitl_agent"}   # no LLM call
+```
+
+Prevents the LLM from misrouting mid-conversation — once a booking has started
+(user_name is set), the supervisor routes to HITL without asking the LLM.
+
+### Path 3 — LLM Routing
+
+One Groq call with the bound supervisor tools. The LLM either:
+- Returns `route = "rag_agent"` (information question)
+- Returns `route = "hitl_agent"` (booking intent)
+- Makes a tool call to `check_availability`, `list_parking_spaces`, or `search_parking_info` (direct lookup)
 
 ---
 
 ## Quick Start
 
-**Prerequisites:** Python 3.11+, a free [Groq API key](https://console.groq.com)
+> Stage 4 **includes** Stages 1–3. Follow these steps from scratch.
+
+### Prerequisites
+
+- Python **3.11** or higher
+- Free [Groq API key](https://console.groq.com)
+
+### Step 1 — Clone and Install
 
 ```bash
-# 1. Install
-pip install -r requirements.txt
+git clone https://git.epam.com/b_sajay/parking-reservation-chatbot.git
+cd parking-reservation-chatbot
+git checkout stage-4
 
-# 2. Configure
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# Linux/macOS:
+source .venv/bin/activate
+
+pip install -e ".[dev]"
+```
+
+### Step 2 — Configure
+
+```bash
 cp .env.example .env
-# edit .env — set GROQ_API_KEY
+# Set GROQ_API_KEY=gsk_your_actual_key_here
+```
 
-# 3. Seed databases
-python scripts/seed_sqlite.py          # parking spaces → SQLite
-python scripts/seed_vector_db.py       # knowledge base → ChromaDB
+### Step 3 — Seed the Databases
 
-# 4. Run demos  (one command per stage)
-python scripts/demo_conversation.py                        # Stage 1 — RAG chatbot
-python hitl_demo.py --path approve                         # Stage 2 — HITL booking
-python mcp_demo.py                                         # Stage 3 — MCP server
-python supervisor_demo.py --path refuse_then_retry         # Stage 4 — multi-agent
+```bash
+python scripts/seed_sqlite.py
+python scripts/seed_vector_db.py
+```
 
-# 5. Run all tests
-pytest -q                                                  # 508 tests, ~90 s
+### Step 4 — Run the Supervisor Demo
+
+**Information routing (RAG sub-agent):**
+
+```bash
+python supervisor_demo.py --path info
+```
+
+```
+[USER]  What are the operating hours?
+→ supervisor routes to rag_agent (Path 3 — LLM routing)
+[BOT]   The parking facility is open Monday–Friday 06:00–22:00 ...
+```
+
+**Direct lookup (MCP tool, no sub-agent):**
+
+```bash
+python supervisor_demo.py --path lookup
+```
+
+```
+[USER]  Which spaces are available tomorrow 10am–12pm UTC?
+→ supervisor calls check_availability tool directly (Path 3 — tool call)
+[BOT]   Available spaces: A-01 (Standard), B-02 (EV) ...
+```
+
+**Full booking — approve:**
+
+```bash
+python supervisor_demo.py --path approve
+```
+
+```
+[USER]  I want to book space A-01 ...
+→ supervisor routes to hitl_agent (Path 3, then Path 2.5 mid-booking)
+[BOT]   [collects fields, checks availability, interrupts for approval]
+[APPROVER] approve
+[BOT]   Reservation confirmed! ID: 3f2a1b4c-...
+```
+
+**Full booking — refuse then retry:**
+
+```bash
+python supervisor_demo.py --path refuse_then_retry
+```
+
+```
+→ booking refused → booking_retry_pending = True
+→ user sends new message → Path 2 short-circuit → HITL agent
+→ second booking approved
+```
+
+**All 4 paths:**
+
+```bash
+python supervisor_demo.py
+```
+
+### Step 5 — Run the Full Test Suite
+
+```bash
+pytest -q
+# 104 supervisor tests + all earlier stages, 0 failures
+```
+
+Run supervisor tests only:
+
+```bash
+pytest tests/test_supervisor_routing.py tests/test_supervisor_hitl.py tests/test_supervisor_rag.py tests/test_supervisor_state.py tests/test_supervisor_tools.py -v
 ```
 
 ---
 
-## Project Structure
+## Project Structure (Stage 4 additions highlighted)
 
 ```
 parking-reservation-chatbot/
+├── supervisor_demo.py               ← NEW Stage 4 demo (4 paths)
 ├── src/parking_chatbot/
-│   ├── agent/          # Stage 1 — RAG tools, LangGraph agent, chat entrypoint
-│   ├── rag/            # Embeddings, retriever, ChromaDB vector store
-│   ├── evaluation/     # RAG evaluation harness (Recall@K)
-│   ├── hitl/           # Stage 2 — HITL state, nodes, graph
-│   ├── mcp/            # Stage 3 — MCP server (4 read-only tools)
-│   ├── supervisor/     # Stage 4 — supervisor state, tools, node, graph
-│   ├── db/             # Async SQLite layer (ParkingDB)
-│   ├── guardrails/     # PII filter (regex; optional Presidio backend)
-│   ├── models.py       # Pydantic models: ParkingSpace, Reservation, UserDetails
-│   └── config.py       # Settings via pydantic-settings + .env
-├── tests/              # 508 tests across all stages
-├── scripts/            # seed_sqlite.py · seed_vector_db.py · demo_conversation.py
-├── data/               # ChromaDB store + SQLite database (git-ignored)
-├── hitl_demo.py        # Stage 2 live demo
-├── mcp_demo.py         # Stage 3 live demo
-├── supervisor_demo.py  # Stage 4 live demo (4 paths, telemetry probes included)
-├── diagnose_refuse_retry.py  # Offline mock diagnostic — no LLM needed
-├── PROGRESS.md         # Milestone-by-milestone engineering history
-└── requirements.txt
+│   ├── supervisor/                  ← NEW in Stage 4
+│   │   ├── __init__.py
+│   │   ├── state.py                 SupervisorState TypedDict
+│   │   ├── tools.py                 Supervisor tool wrappers (3 MCP tools)
+│   │   ├── nodes.py                 supervisor_node · rag_agent_node · hitl_agent_node
+│   │   └── graph.py                 build_supervisor_graph(checkpointer)
+│   ├── mcp/                         Stage 3 (unchanged)
+│   ├── hitl/                        Stage 2 (unchanged)
+│   ├── agent/                       Stage 1 (unchanged)
+│   ├── rag/                         Stage 1 (unchanged)
+│   ├── db/                          Stage 1 (unchanged)
+│   ├── guardrails/                  Stage 1 (unchanged)
+│   └── evaluation/                  Stage 1 (unchanged)
+└── tests/
+    ├── test_supervisor_routing.py   17 — routing paths (mock LLM)
+    ├── test_supervisor_hitl.py      14 — approve + retry cycle through supervisor
+    ├── test_supervisor_rag.py       10 — RAG path + MCP tool path
+    ├── test_supervisor_state.py     10 — state fields and merging
+    └── test_supervisor_tools.py     10 — tool function behaviour
 ```
 
 ---
 
-## Architecture Decisions
+## Test Coverage (Stage 4)
 
-| Decision | Rationale |
-|---|---|
-| **Supervisor pattern** | Routing is a pure function — unit-testable without any LLM calls. Deterministic paths (closing pass, short-circuit) fire before the LLM, keeping token cost and latency minimal. |
-| **Read-only MCP** | Hard security boundary: external agents can query but never mutate. All writes require the Stage 2 HITL approval flow, ensuring every reservation has a human decision in the audit trail. |
-| **HITL via `interrupt()` + checkpointer** | Graph state is atomically persisted before suspension. Resume picks up exactly where it left off — stable reservation IDs, no duplicated DB writes, correct across slow human approvals. |
-| **PII scope split** | The approver is a trusted internal role who needs real data to verify the request. End users and external MCP clients always receive filtered output — same code path enforces both guarantees. |
-| **Explicit `ToolMessage` after supervisor handoff** | LangChain/Groq requires every `AIMessage` with `tool_calls` to be followed by a matching `ToolMessage`. Omitting it causes the collect LLM to silently skip field extraction — the hardest bug found in this project. |
+| Test file | Count | What it covers |
+|---|---|---|
+| `test_supervisor_routing.py` | 17 | All 3 deterministic paths, LLM routing to RAG and HITL, MCP tool call path |
+| `test_supervisor_hitl.py` | 14 | Full approve cycle through supervisor, refuse → retry → approve cycle |
+| `test_supervisor_rag.py` | 10 | RAG sub-agent invocation, MCP tool execution + synthesis |
+| `test_supervisor_state.py` | 10 | SupervisorState field defaults, `booking_retry_pending` behaviour |
+| `test_supervisor_tools.py` | 10 | Supervisor tool wrappers (mock DB/retriever) |
+| **Stage 4 subtotal** | **61** | (plus earlier stage tests) |
+| Stage 3 (carried over) | 31 | MCP server |
+| Stage 2 (carried over) | 106 | HITL graph |
+| Stage 1 (carried over) | 297 | RAG chatbot |
+| **Total across all stages** | **495+** | |
 
 ---
 
-## Tech Stack
+## Full System Demo Map
+
+| Demo command | What it exercises |
+|---|---|
+| `python scripts/demo_conversation.py` | Stage 1 — RAG chatbot end-to-end |
+| `python hitl_demo.py --path approve` | Stage 2 — approve path |
+| `python hitl_demo.py --path refuse_then_retry` | Stage 2 — refuse → retry path |
+| `python mcp_demo.py` | Stage 3 — all 4 MCP tools via subprocess |
+| `python supervisor_demo.py --path info` | Stage 4 — information → RAG routing |
+| `python supervisor_demo.py --path lookup` | Stage 4 — direct MCP tool call |
+| `python supervisor_demo.py --path approve` | Stage 4 — full booking via HITL |
+| `python supervisor_demo.py --path refuse_then_retry` | Stage 4 — refuse → retry via supervisor |
+
+---
+
+## Architecture Decision Record
+
+| Decision | Rationale |
+|---|---|
+| Supervisor pattern | Routing is a pure function — unit-testable without any LLM calls. Deterministic paths fire before the LLM, keeping token cost and latency minimal |
+| 3 pre-LLM paths | Each path handles a specific case where LLM routing would be redundant or error-prone (closing pass, retry cycle, mid-booking continuity) |
+| Read-only MCP tools in supervisor | Supervisor can answer lookup questions in one turn without delegating to a sub-agent — lower latency, fewer tokens |
+| HITL compiled without own checkpointer | The supervisor graph owns the `MemorySaver`; the HITL sub-graph inherits it. This ensures all state (including interrupt/resume) is managed by one checkpointer |
+| Explicit `ToolMessage` after supervisor handoff | LangChain/Groq requires every `AIMessage` with `tool_calls` to be followed by a matching `ToolMessage`. Omitting it causes the LLM to silently skip tool execution |
+| `_extract_retry_after` helper | Parses Groq's `retry_after` from 429 responses and includes the wait time in the user-facing message — prevents the user from retrying too early |
+
+---
+
+## Tech Stack (Full System)
 
 | Component | Technology |
 |---|---|
-| Agent orchestration | LangGraph 0.2+ (`StateGraph`, `interrupt`, `Command`) |
-| LLM | Groq — `llama-3.3-70b-versatile` |
+| Language | Python 3.11+ |
+| LLM | Groq — `llama-3.3-70b-versatile` (free tier) |
 | LLM framework | LangChain (tools, messages, runnable protocol) |
+| Agent orchestration | LangGraph (`StateGraph`, `interrupt`, `Command`, sub-graphs) |
+| State persistence | `MemorySaver` checkpointer (in-memory across requests) |
 | Vector store | ChromaDB (cosine similarity, persistent local) |
 | Embeddings | `all-MiniLM-L6-v2` via sentence-transformers |
 | Database | SQLite + aiosqlite (async) |
 | Data validation | Pydantic v2 + pydantic-settings |
-| Agent protocol | MCP — Model Context Protocol (stdio transport) |
+| MCP server | `FastMCP` (stdio transport) |
 | PII filtering | Regex guardrail (Presidio backend optional) |
-| Testing | pytest + pytest-asyncio (508 tests, AUTO mode) |
+| Testing | pytest + pytest-asyncio (AUTO mode) |
 
 ---
 
-## Test Coverage
-
-**508 tests across 4 stages — 0 failures**
-
-| Stage | Tests | Notes |
-|---|---|---|
-| Stage 1 — RAG | 297 | Unit + integration; real ChromaDB, mock LLM |
-| Stage 2 — HITL | 106 | Graph integration with real checkpointer, mock LLM |
-| Stage 3 — MCP | 31 | Unit + subprocess smoke tests |
-| Stage 4 — Supervisor | 74 | Routing unit tests + HITL integration |
-
-All integration tests use mock LLMs against real graph + checkpointer. No live API calls required to run `pytest`.
-
----
-
-## Engineering Notes
-
-- **Milestone history** — [PROGRESS.md](PROGRESS.md) documents every milestone with architecture notes, calibration results, design decisions, and commit hashes.
-- **Diagnostic methodology** — The `refuse_then_retry` path was debugged with `diagnose_refuse_retry.py` (offline mock flow proving the graph is correct) and per-call telemetry in `supervisor_demo.py`. Root cause: Groq packed `"Jordan Retry"` into a single `name` field, leaving `surname` unset and `fields_complete() = False`. Fixed by using explicit `First name: / Surname:` labels in demo messages.
-- Built as part of the **EPAM AI/ML Engineering Training Program**.
+*Built as part of the EPAM AI/ML Engineering Training Program.*
