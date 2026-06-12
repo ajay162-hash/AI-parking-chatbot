@@ -1,385 +1,360 @@
-# Parking Space Reservation Chatbot
+# Parking Reservation Chatbot — Stage 1: RAG Chatbot
 
-A conversational AI agent that lets users query a parking facility's operating information and make real parking reservations — all via natural language. Built as **Stage 1 (RAG Chatbot)** of a multi-stage AI engineering project.
+> **Stage 1 of 4** — Conversational Q&A over a parking facility knowledge base, backed by
+> ChromaDB vector retrieval, Groq LLM synthesis, async SQLite reservations, and a PII guardrail.
 
----
-
-## Table of Contents
-
-1. [Overview](#overview)
-2. [Architecture](#architecture)
-3. [Tech Stack](#tech-stack)
-4. [Project Structure](#project-structure)
-5. [Setup](#setup)
-6. [Running the Chatbot](#running-the-chatbot)
-7. [Running the Demo Conversation](#running-the-demo-conversation)
-8. [Running Tests](#running-tests)
-9. [Evaluation Results](#evaluation-results)
-10. [PII Guardrails](#pii-guardrails)
-11. [Design Decisions](#design-decisions)
+**`297 tests passing`** · **`Recall@5 = 1.00`** · **`MRR = 1.00`**
 
 ---
 
-## Overview
+## What This Stage Delivers
 
-The chatbot handles three classes of user request:
-
-| Intent | What happens |
-|--------|-------------|
-| **Information** ("What are your hours?", "How much does EV charging cost?") | Semantic search over the static knowledge base (ChromaDB) returns the relevant passages; the LLM synthesises a natural-language answer |
-| **Availability check** ("Is there a space free tomorrow morning?") | LangGraph calls the `check_availability` tool, which queries the SQLite database for free spaces in the requested window |
-| **Reservation** ("Book space A-01 from 9 AM to 5 PM for John Smith, AB12 CDE") | LangGraph calls the `save_reservation_details` tool, which writes the booking to SQLite and returns a reservation ID |
-
-Email addresses and other PII in the LLM's reply are automatically redacted by the guardrail layer before the response reaches the user.
+| Capability | Details |
+|---|---|
+| Answer facility questions | Hours, pricing, location, policies, FAQs — answered via RAG retrieval |
+| Check space availability | Real-time SQLite overlap query (`check_availability` tool) |
+| Save a reservation | Single-step write to SQLite with unique UUID (`save_reservation_details` tool) |
+| Filter PII from all output | Regex redaction: emails → `[EMAIL]`, phones → `[PHONE]`, IDs → `[ID]` |
+| Self-evaluate retrieval | Recall@K, Precision@K, MRR, latency report against 10 labelled queries |
 
 ---
 
 ## Architecture
 
 ```
-User input
-    │
-    ▼
-┌───────────────────────────────────────────────────────┐
-│  LangGraph StateGraph                                 │
-│                                                       │
-│  intent_node ──► chatbot_node ◄──────────────────┐   │
-│                      │                           │   │
-│                  (tool call?)                    │   │
-│                      │ yes                       │   │
-│                      ▼                           │   │
-│                  tool_node ───────────────────────┘   │
-│                  ┌────────────────────────────┐       │
-│                  │ search_parking_info         │       │
-│                  │   └─► ChromaDB (RAG)        │       │
-│                  │ check_availability          │       │
-│                  │   └─► SQLite (async)        │       │
-│                  │ save_reservation_details    │       │
-│                  │   └─► SQLite (async)        │       │
-│                  └────────────────────────────┘       │
-└───────────────────────────────────────────────────────┘
-    │
-    ▼
-PII guardrail  (regex filter — redacts email, card, phone, reg plate)
-    │
-    ▼
-Bot reply
+User
+ │
+ ▼
+chat.py  (CLI loop, session ID)
+ │
+ ▼
+Agent Graph  (LangGraph StateGraph)
+ │
+ ├─── chatbot_node  ──► Groq llama-3.3-70b-versatile
+ │                         synthesises answer from retrieved context
+ │
+ └─── tool_node  (LangChain ToolNode)
+       ├── search_parking_info    →  ChromaDB RAG (cosine, threshold=0.70)
+       ├── check_availability     →  SQLite overlap query
+       └── save_reservation_details → SQLite INSERT
+                                      ↑
+                                   PII Filter applied to all outbound text
 ```
 
-### Dual Data Store
+**Data split strategy:**
 
-The system separates **static knowledge** (things that never change) from **dynamic state** (real-time bookings):
-
-| | ChromaDB (vector store) | SQLite (relational) |
-|-|------------------------|---------------------|
-| **Contains** | Operating hours, pricing, location, booking policy, facility FAQ | Parking spaces table, reservations table |
-| **Access pattern** | Semantic similarity search | CRUD — availability queries, booking inserts |
-| **Seeded by** | `scripts/seed_vector_db.py` | `scripts/seed_sqlite.py` |
-| **Size** | 27 static documents | 20 sample spaces (A-01 … D-05) |
+```
+STATIC knowledge → ChromaDB (RAG)       DYNAMIC state → SQLite (CRUD)
+───────────────────────────────          ─────────────────────────────
+• Operating hours  (5 docs)              • parking_spaces   (seeded)
+• Pricing tiers    (7 docs)              • reservations     (runtime)
+• Location & directions (5 docs)         • Overlap detection (start < X < end)
+• Booking process & FAQ (6 docs)         • UUID reservation IDs
+• General facility info (4 docs)
+Total: 27 documents
+```
 
 ---
 
-## Tech Stack
+## Task Requirements — Milestone Breakdown
 
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| Language | Python | 3.12 |
-| LLM | Groq API — `llama-3.3-70b-versatile` | langchain-groq 1.1.2 |
-| Embeddings | `all-MiniLM-L6-v2` (local, ~80 MB) | sentence-transformers |
-| Vector DB | ChromaDB (persistent, cosine metric) | chromadb |
-| Relational DB | SQLite via aiosqlite | aiosqlite |
-| Agent framework | LangChain + LangGraph | langchain-core 1.4, langgraph 1.2 |
-| Config | pydantic-settings + `.env` | pydantic v2 |
-| PII filtering | Regex (default) / Microsoft Presidio (opt-in) | — |
-| Testing | pytest + pytest-asyncio (auto mode) | pytest 9 |
+### Milestone 1 — Foundation (143 tests)
+
+| # | Requirement | What was built | Key file |
+|---|---|---|---|
+| 1 | Application configuration | `get_settings()` with `pydantic-settings`, `SecretStr` for API key, `lru_cache` singleton | `src/parking_chatbot/config.py` |
+| 2 | Pydantic v2 data models | `ParkingSpace`, `Reservation`, `UserDetails`; `SpaceStatus` / `SpaceType` enums; `AwareDatetime` on all time fields | `src/parking_chatbot/models.py` |
+| 3 | Async SQLite data layer | `ParkingDB`: async CRUD, `PRAGMA foreign_keys = ON`, overlap-detection query | `src/parking_chatbot/db/sqlite_db.py` |
+| 4 | Database seeder | Populates 10 sample parking spaces (Standard / EV / Disabled types, varied prices) | `scripts/seed_sqlite.py` |
+
+### Milestone 2 — RAG Layer (207 tests)
+
+| # | Requirement | What was built | Key file |
+|---|---|---|---|
+| 1 | Static knowledge base | 27 JSON documents across 5 categories | `data/static/*.json` |
+| 2 | Sentence embeddings | `all-MiniLM-L6-v2` via sentence-transformers — local, ~80 MB, no API key required | `src/parking_chatbot/rag/embeddings.py` |
+| 3 | ChromaDB vector store | Persistent local store, **cosine** metric, `score_threshold = 0.70` | `src/parking_chatbot/db/vector_store.py` |
+| 4 | Vector seeder | Embeds all 27 docs into ChromaDB; idempotent (upsert by doc ID) | `scripts/seed_vector_db.py` |
+| 5 | Semantic retriever | Top-K cosine retrieval with threshold filtering; returns `(text, score, metadata)` | `src/parking_chatbot/rag/retriever.py` |
+
+### Milestone 3 — Agent, Guardrails, Evaluation (297 tests)
+
+| # | Requirement | What was built | Key file |
+|---|---|---|---|
+| 1 | PII guardrail | Regex redaction: email, E.164 phone, national ID patterns; swappable Presidio backend | `src/parking_chatbot/guardrails/pii_filter.py` |
+| 2 | Agent state | `AgentState` TypedDict with `messages` (`add_messages` reducer) | `src/parking_chatbot/agent/state.py` |
+| 3 | Three LangChain tools | `search_parking_info`, `check_availability`, `save_reservation_details` | `src/parking_chatbot/agent/tools.py` |
+| 4 | Agent nodes | `intent_node` (tool-or-chat decision), `chatbot_node` (LLM), `tool_node` (executor) | `src/parking_chatbot/agent/nodes.py` |
+| 5 | Agent graph | `StateGraph` with conditional edges assembled in `build_agent_graph()` | `src/parking_chatbot/agent/graph.py` |
+| 6 | Chat CLI | Interactive loop with session ID, history, graceful exit | `src/parking_chatbot/chat.py` |
+| 7 | RAG evaluation harness | Recall@K, Precision@K, MRR, per-query latency; JSON report | `src/parking_chatbot/evaluation/rag_eval.py` |
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- Python **3.11** or higher
+- A free [Groq API key](https://console.groq.com) — no credit card required
+
+### Step 1 — Clone and Install
+
+```bash
+git clone https://git.epam.com/b_sajay/parking-reservation-chatbot.git
+cd parking-reservation-chatbot
+git checkout stage-1
+
+python -m venv .venv
+
+# Windows:
+.venv\Scripts\activate
+# Linux / macOS:
+source .venv/bin/activate
+
+pip install -e ".[dev]"
+# or:
+pip install -r requirements.txt
+```
+
+### Step 2 — Configure
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set your key:
+
+```
+GROQ_API_KEY=gsk_your_actual_key_here
+```
+
+> **Security:** Never commit a real API key. The `.env` file is in `.gitignore`.
+
+All other settings have defaults; no changes needed for local development:
+
+```
+# .env.example (defaults shown)
+CHROMA_PERSIST_DIR=data/chroma
+SQLITE_DB_PATH=data/dynamic/parking.db
+EMBEDDING_MODEL=all-MiniLM-L6-v2
+SCORE_THRESHOLD=0.70
+TOP_K=5
+```
+
+### Step 3 — Seed the Databases
+
+```bash
+# Populate SQLite with 10 sample parking spaces
+python scripts/seed_sqlite.py
+
+# Embed all 27 knowledge-base documents into ChromaDB
+python scripts/seed_vector_db.py
+```
+
+Both scripts are idempotent — safe to run multiple times.
+
+Expected output from `seed_vector_db.py`:
+
+```
+Seeding vector DB with 27 documents...
+Collection 'parking_info' now has 27 documents.
+Done.
+```
+
+### Step 4 — Run the Chatbot
+
+```bash
+python -m parking_chatbot.chat
+```
+
+Example interaction:
+
+```
+You: What are your operating hours?
+Bot: The parking facility is open Monday–Friday 06:00–22:00, Saturday 07:00–20:00 ...
+
+You: How much does it cost to park an EV?
+Bot: EV charging bays are priced at £3.50/hour ...
+
+You: Is space A-01 available tomorrow 10am to 12pm UTC?
+Bot: Yes, space A-01 (Standard) is free for that period.
+
+You: Book it — John Smith, plate AB12CDE
+Bot: Reservation confirmed! ID: 3f2a1b4c-...
+
+You: Can you email me at john@example.com?
+Bot: Of course! I'll send the details to [EMAIL].  ← PII guardrail fired
+```
+
+**Scripted 6-turn live end-to-end test (real LLM + real DB):**
+
+```bash
+python scripts/demo_conversation.py
+```
+
+### Step 5 — Run the RAG Evaluation
+
+```bash
+python -c "
+import asyncio
+from parking_chatbot.evaluation.rag_eval import run_evaluation
+asyncio.run(run_evaluation())
+"
+```
+
+Expected output:
+
+```
+  Mean Precision@5 : 0.8400
+  Mean Recall@5    : 1.0000   ← all 10 queries covered
+  MRR              : 1.0000   ← correct doc always at rank 1
+  Mean latency     :  ~25 ms
+```
+
+Report written to `data/eval/rag_eval_report.json`.
+
+### Step 6 — Run the Tests
+
+```bash
+pytest -q
+# 297 tests, ~30 s, 0 failures
+```
+
+Run a specific module:
+
+```bash
+pytest tests/test_retriever.py -v       # RAG retrieval
+pytest tests/test_pii_filter.py -v      # PII guardrail
+pytest tests/test_agent_tools.py -v     # tool functions
+pytest tests/test_sqlite_db.py -v       # async SQLite DAL
+```
 
 ---
 
 ## Project Structure
 
 ```
-parking-reservation-chatbot/
-├── .env.example                 ← template — copy to .env and add your key
-├── pyproject.toml               ← src/ layout, pytest config
+parking-reservation-chatbot/         ← repository root
+├── .env.example                     copy → .env, set GROQ_API_KEY
+├── pyproject.toml                   src/ layout; pytest asyncio_mode = auto
 ├── requirements.txt
 │
 ├── data/
-│   ├── static/                  ← 27 JSON knowledge documents (5 categories)
-│   ├── dynamic/                 ← parking.db (created by seed_sqlite.py)
-│   ├── chroma/                  ← ChromaDB vector store (created by seed_vector_db.py)
-│   └── eval/rag_eval_report.json
+│   ├── static/                      27 JSON knowledge documents
+│   │   ├── hours.json               5 docs (weekday, weekend, EV, 24h, overview)
+│   │   ├── pricing.json             7 docs (standard, compact, disabled, EV, summary, payment×2)
+│   │   ├── location.json            5 docs
+│   │   ├── booking_process.json     6 docs
+│   │   └── general_info.json        4 docs
+│   ├── dynamic/                     parking.db — created at runtime by seed_sqlite.py
+│   ├── chroma/                      ChromaDB persistent files — seeded by seed_vector_db.py
+│   └── eval/
+│       └── rag_eval_report.json     latest evaluation run (Recall@5 = 1.00)
 │
 ├── scripts/
-│   ├── seed_sqlite.py           ← seed SQLite with 20 sample parking spaces
-│   ├── seed_vector_db.py        ← embed 27 static docs into ChromaDB
-│   └── demo_conversation.py     ← scripted 6-turn end-to-end live test
+│   ├── seed_sqlite.py               creates tables + 10 parking spaces
+│   ├── seed_vector_db.py            embeds 27 docs into ChromaDB
+│   └── demo_conversation.py         scripted 6-turn live test
 │
-├── src/parking_chatbot/
-│   ├── config.py                ← pydantic-settings; SecretStr for API key
-│   ├── models.py                ← Pydantic v2 data models
-│   ├── chat.py                  ← interactive CLI entry point
-│   ├── db/
-│   │   ├── sqlite_db.py         ← async SQLite DAL
-│   │   └── vector_store.py      ← ChromaDB helpers
-│   ├── rag/
-│   │   ├── embeddings.py        ← embedding model singleton
-│   │   └── retriever.py         ← semantic retrieval; threshold = 0.70
-│   ├── agent/
-│   │   ├── state.py             ← LangGraph AgentState TypedDict
-│   │   ├── tools.py             ← @tool functions (search, availability, booking)
-│   │   ├── nodes.py             ← intent_node, chatbot_node, tool_node
-│   │   └── graph.py             ← StateGraph build + lru_cache
-│   ├── guardrails/
-│   │   └── pii_filter.py        ← swappable PII filter interface
-│   └── evaluation/
-│       └── rag_eval.py          ← Recall@K, Precision@K, MRR, latency
-│
-└── tests/                       ← 297 tests, all passing
+└── src/parking_chatbot/
+    ├── config.py                    pydantic-settings; SecretStr; lru_cache
+    ├── models.py                    ParkingSpace · Reservation · UserDetails
+    ├── chat.py                      interactive CLI loop
+    ├── db/
+    │   ├── sqlite_db.py             async SQLite DAL (aiosqlite)
+    │   └── vector_store.py          ChromaDB helpers (upsert, cosine query)
+    ├── rag/
+    │   ├── embeddings.py            all-MiniLM-L6-v2 sentence embedder
+    │   └── retriever.py             semantic retriever, threshold=0.70
+    ├── agent/
+    │   ├── state.py                 AgentState TypedDict
+    │   ├── tools.py                 3 LangChain tools
+    │   ├── nodes.py                 intent · chatbot · tool nodes
+    │   └── graph.py                 StateGraph build + compile
+    ├── guardrails/
+    │   └── pii_filter.py            regex PII redaction (Presidio optional)
+    └── evaluation/
+        └── rag_eval.py              Recall@K · Precision@K · MRR · latency
 ```
 
 ---
 
-## Setup
+## Test Coverage
 
-### Prerequisites
-
-- Python 3.11 or 3.12
-- A free [Groq API key](https://console.groq.com/keys)
-
-### 1 — Clone and create a virtual environment
-
-```bash
-git clone <repo-url>
-cd parking-reservation-chatbot
-python -m venv .venv
-
-# Windows
-.venv\Scripts\Activate.ps1
-
-# macOS / Linux
-source .venv/bin/activate
-```
-
-### 2 — Install dependencies
-
-```bash
-pip install -e ".[dev]"
-# or, if pyproject extras are not defined:
-pip install -r requirements.txt
-pip install -e .
-```
-
-### 3 — Configure environment variables
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and set your real Groq API key:
-
-```ini
-GROQ_API_KEY=gsk_...your_key_here...
-```
-
-All other values in `.env.example` are sensible defaults and can be left unchanged.
-
-> **Never commit `.env`** — it is listed in `.gitignore`. Only `.env.example` (with a placeholder key) belongs in version control.
-
-### 4 — Seed the databases
-
-Both commands are idempotent and safe to re-run:
-
-```bash
-# Populate SQLite with 20 sample parking spaces
-python scripts/seed_sqlite.py
-
-# Embed the 27 static knowledge docs into ChromaDB
-# (downloads ~80 MB sentence-transformers model on first run)
-python scripts/seed_vector_db.py
-```
+| Test file | Count | What it covers |
+|---|---|---|
+| `test_config.py` | 27 | Settings, SecretStr, cache_clear isolation |
+| `test_models.py` | 55 | ParkingSpace / Reservation / UserDetails validation |
+| `test_sqlite_db.py` | 32 | CRUD, overlap detection, FK enforcement |
+| `test_seed_sqlite.py` | 29 | Seeder idempotency, space count, types |
+| `test_embeddings.py` | 15 | Embedding shape, normalisation, batch |
+| `test_vector_store.py` | 16 | Upsert, cosine query, threshold |
+| `test_seed_vector_db.py` | 15 | Doc count, metadata fields |
+| `test_retriever.py` | 18 | Threshold filtering, top-K ordering |
+| `test_pii_filter.py` | 17 | Email / phone / ID redaction; pass-through |
+| `test_agent_state.py` | 15 | State TypedDict fields |
+| `test_agent_tools.py` | 15 | Tool function behaviour (mock DB/retriever) |
+| `test_agent_graph.py` | 18 | Full graph integration (mock LLM) |
+| `test_chat.py` | 8 | CLI loop, session handling |
+| `test_rag_eval.py` | 17 | Eval harness metrics |
+| **Total** | **297** | |
 
 ---
 
-## Running the Chatbot
+## RAG Evaluation Results
 
-```bash
-python -m parking_chatbot.chat
-```
+Calibrated against 10 labelled queries on the 27-document knowledge base.
+`score_threshold = 0.70`, `top_k = 5`, `metric = cosine`.
 
-This starts an interactive loop. Type your message and press Enter. Type `quit` or `exit` to stop.
-
-**Example session:**
-
-```
-You: What are your opening hours?
-Bot: The parking facility is open Monday–Friday 06:00–23:00,
-     Saturday 07:00–22:00, and Sunday/Bank Holidays 08:00–21:00.
-     Overnight parking is not available.
-
-You: I'd like to book a space tomorrow from 9am to 5pm
-Bot: I checked availability for that window. Several spaces are free.
-     Could you share your name, surname, and vehicle registration?
-
-You: John Smith, AB12 CDE, space A-01
-Bot: Your reservation has been saved! Reservation ID: RES-00042.
-     Space A-01 is booked from 09:00 to 17:00 tomorrow.
-```
+| Query | P@5 | R@5 | RR |
+|---|---|---|---|
+| What are the working hours? | 1.00 | 1.00 | 1.00 |
+| When does the parking open on weekdays? | 0.80 | 1.00 | 1.00 |
+| How much does EV charging cost? | 0.60 | 1.00 | 1.00 |
+| What is the hourly parking rate? | 0.80 | 1.00 | 1.00 |
+| Where is the parking located? | 0.60 | 1.00 | 1.00 |
+| How do I get there by public transport? | 0.80 | 1.00 | 1.00 |
+| Can I reserve a disabled parking space? | 0.80 | 1.00 | 1.00 |
+| How do I make a reservation? | 1.00 | 1.00 | 1.00 |
+| What is the cancellation policy? | 1.00 | 1.00 | 1.00 |
+| What payment methods are accepted? | 1.00 | 1.00 | 1.00 |
+| **Mean** | **0.84** | **1.00** | **1.00** |
 
 ---
 
-## Running the Demo Conversation
-
-`scripts/demo_conversation.py` replays a scripted 6-turn conversation through the real LLM and databases, providing a repeatable end-to-end proof of the system:
-
-```bash
-python scripts/demo_conversation.py
-```
-
-The script covers: hours lookup → pricing → payment methods → availability check → full reservation (name, car reg, space ID, datetime) → PII guardrail trigger (email address redaction).
-
-> **Token usage:** each run consumes ~4 000–6 000 tokens against the Groq free-tier daily limit of 100 000.
-
----
-
-## Running Tests
-
-```bash
-# Run the full suite
-pytest
-
-# Quick summary (no verbose output)
-pytest -q
-
-# Single module
-pytest tests/test_retriever.py -v
-```
-
-**Test counts by module:**
-
-| File | Tests |
-|------|------:|
-| test_config.py | 27 |
-| test_models.py | 55 |
-| test_sqlite_db.py | 32 |
-| test_seed_sqlite.py | 29 |
-| test_embeddings.py | 15 |
-| test_vector_store.py | 16 |
-| test_seed_vector_db.py | 15 |
-| test_retriever.py | 18 |
-| test_pii_filter.py | 17 |
-| test_agent_state.py | 15 |
-| test_agent_tools.py | 15 |
-| test_agent_graph.py | 18 |
-| test_chat.py | 8 |
-| test_rag_eval.py | 17 |
-| **Total** | **297** |
-
-All LLM calls in tests are mocked — no Groq API key is needed to run the test suite.
-
----
-
-## Evaluation Results
-
-The RAG pipeline was evaluated against 10 labeled queries using the `rag_eval.py` module. Final calibrated results (27-doc corpus, score threshold = 0.70):
-
-| Metric | Score |
-|--------|------:|
-| Mean Precision@5 | 0.84 |
-| **Mean Recall@5** | **1.00** |
-| **MRR** | **1.00** |
-| Mean latency | ~25 ms |
-| P95 latency | 22 ms |
-
-Every query returned at least one document from the correct category at rank 1. The full per-query breakdown is in `data/eval/rag_eval_report.json`.
-
-To regenerate the report:
-
-```bash
-python -m parking_chatbot.evaluation.rag_eval
-```
-
-### Calibration notes
-
-Two vocabulary-gap chunks were added to reach Recall@5 = 1.00:
-
-- **`pricing_payment_summary`** — a concise "How to Pay" summary bridging the distance between the query "What payment methods do you accept?" and the verbose `pricing_payment` doc.
-- **`hours_overview`** — an "Opening Hours — Quick Summary" doc containing the phrase "working hours" explicitly, fixing the miss on "What are your working hours?".
-
-The similarity threshold was raised from 0.65 → **0.70** to accommodate natural phrasing variations while still filtering irrelevant noise.
-
----
-
-## PII Guardrails
-
-The `pii_filter.py` module sits between the LLM output and the user. It redacts:
-
-| Pattern | Example input | Output |
-|---------|--------------|--------|
-| Email address | `john@test.com` | `[EMAIL]` |
-| Credit/debit card | `4111 1111 1111 1111` | `[CARD]` |
-| UK mobile phone | `07700 900123` | `[PHONE]` |
-| UK landline | `0121 234 5678` | `[PHONE]` |
-| UK vehicle reg plate | `AB12 CDE` | `[REG]` |
-| National Insurance number | `AB 12 34 56 C` | `[NI]` |
-
-The filter uses a simple regex backend by default (zero extra dependencies). Switch to [Microsoft Presidio](https://microsoft.github.io/presidio/) for higher recall on edge cases by setting `PII_BACKEND=presidio` in `.env` (requires `pip install presidio-analyzer` and a spaCy model download).
-
----
-
-## Design Decisions
+## Key Design Decisions
 
 | Decision | Rationale |
-|----------|-----------|
-| Dual data store (ChromaDB + SQLite) | Static knowledge belongs in a vector store for semantic search; dynamic booking state belongs in a relational DB for transactional correctness |
-| `score_threshold = 0.70` (cosine) | Empirically calibrated: < 0.50 = strong match, 0.50–0.70 = good context, > 0.70 = noise |
-| `Optional[str] category` on `search_parking_info` | Llama 3.3 generates malformed XML tool calls when one tool has 1 parameter and another has 6; adding a second optional parameter to the search tool (2 vs 6) resolves the asymmetry |
-| `src/` layout | Package lives under `src/`; installed as editable via `pip install -e .`; prevents accidental imports of the un-installed package |
-| `SecretStr` for `groq_api_key` | API key never appears in logs, `repr()`, or error messages |
-| `AwareDatetime` on all time fields | Enforces UTC-aware datetimes at the model boundary; prevents naive-datetime bugs across SQLite, agent, and future MCP layers |
-| `asyncio_mode = "auto"` in pytest | Removes the need for `@pytest.mark.asyncio` on every async test |
-| PII backend as swappable interface | `pii_backend = "regex"` in tests (no 500 MB spaCy download); `"presidio"` for production without changing any application code |
+|---|---|
+| `AwareDatetime` on all time fields | Forces UTC-aware datetimes at the model boundary; prevents naive-datetime bugs across SQLite, agent, and API layers |
+| Cosine metric in ChromaDB | Phrasing-invariant — "working hours" and "opening hours" both retrieve the correct document |
+| `score_threshold = 0.70` | Empirically calibrated: catches all 10 eval queries while filtering pure noise |
+| `SecretStr` for `GROQ_API_KEY` | API key is never printed in logs, `repr()`, or error tracebacks |
+| `lru_cache` on `get_settings()` | `.env` parsed once per process; `cache_clear()` used in test isolation |
+| `@asynccontextmanager _connection()` | Per-call `aiosqlite` connections; no shared mutable state between concurrent requests |
+| `PRAGMA foreign_keys = ON` per connection | FK violations fail immediately rather than silently |
+| ISO-8601 UTC strings in SQLite | String-sortable; `datetime.fromisoformat()` round-trips without any format string |
+| Swappable PII backend | `regex` in tests (zero extra deps); set `presidio` for production NER-based detection |
+| Overlap: strict `>` not `>=` | Adjacent bookings share a boundary — back-to-back slots are allowed |
 
+---
 
-## Suggestions for a good README
+## Tech Stack
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+| Component | Technology |
+|---|---|
+| Language | Python 3.11+ |
+| LLM | Groq — `llama-3.3-70b-versatile` (free tier) |
+| LLM framework | LangChain (tools, messages, runnable protocol) |
+| Agent orchestration | LangGraph (`StateGraph`, conditional routing) |
+| Vector store | ChromaDB (cosine similarity, persistent local) |
+| Embeddings | `all-MiniLM-L6-v2` via sentence-transformers |
+| Database | SQLite + aiosqlite (async) |
+| Data validation | Pydantic v2 + pydantic-settings |
+| PII filtering | Regex guardrail (Presidio backend optional) |
+| Testing | pytest + pytest-asyncio (AUTO mode) |
 
-## Name
-Choose a self-explaining name for your project.
+---
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+*Built as part of the EPAM AI/ML Engineering Training Program.*
